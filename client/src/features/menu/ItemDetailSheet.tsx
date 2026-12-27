@@ -229,6 +229,11 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
               {item.name}
             </h2>
             <p className="mt-2 text-body leading-relaxed text-muted">{item.description}</p>
+            {item.likedPercent != null && (
+              <p className="mt-2 text-caption font-semibold text-muted">
+                {item.likedPercent}% liked
+              </p>
+            )}
             {runClosedSince && (
               <p role="status" className="mt-3 text-caption font-semibold text-gold-700">
                 {runs.length > 0
@@ -312,6 +317,7 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
         <div className="shrink-0 border-t border-line/70 p-4 pb-safe animate-fade-up [animation-delay:80ms]">
           <div className="pb-2">
             <Button
+              data-testid="journey-sheet-add"
               size="lg"
               fullWidth
               variant={added ? 'success' : 'primary'}

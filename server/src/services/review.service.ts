@@ -126,10 +126,13 @@ const REVIEWS_PAGE_SIZE = 20;
 
 // Named: store_reviews has three foreign keys to profiles (the writer, the reporter, the moderator).
 const REVIEW_LIST_COLUMNS =
-  'id, store_id, order_id, rating, comment, tags, status, created_at, reported_reason, reported_at, moderated_reason, moderated_at, author:profiles!store_reviews_user_id_fkey!inner (name, deleted_at), items:item_ratings (menu_item_id, rating, line:order_items!inner (name))' as const;
+  'id, store_id, order_id, rating, comment, tags, status, created_at, store:stores!inner (name), reported_reason, reported_at, moderated_reason, moderated_at, author:profiles!store_reviews_user_id_fkey!inner (name, deleted_at), items:item_ratings (menu_item_id, rating, line:order_items!inner (name))' as const;
 
 /** One page, newest first; `cursor` is the previous page's `nextCursor`, `<created_at>|<id>`. */
-async function reviewPage(where: { storeId?: string; status?: ReviewStatus }, cursor?: string) {
+async function reviewPage(
+  where: { storeId?: string; status?: ReviewStatus; rating?: number },
+  cursor?: string,
+) {
   let query = supabaseAdmin
     .from('store_reviews')
     .select(REVIEW_LIST_COLUMNS)
@@ -139,6 +142,7 @@ async function reviewPage(where: { storeId?: string; status?: ReviewStatus }, cu
     .limit(REVIEWS_PAGE_SIZE + 1);
   if (where.storeId) query = query.eq('store_id', where.storeId);
   if (where.status) query = query.eq('status', where.status);
+  if (where.rating) query = query.eq('rating', where.rating);
   if (cursor) {
     const [at, id] = cursor.split('|');
     query = query.or(`created_at.lt."${at}",and(created_at.eq."${at}",id.lt.${id})`);
@@ -171,7 +175,7 @@ export async function listPublicReviews(
 
 /** GET /api/stores/:storeId/reviews/manage and GET /api/admin/reviews: one café's, or every café's. Never cached. */
 export async function listManagedReviews(
-  where: { storeId?: string; status?: ReviewStatus },
+  where: { storeId?: string; status?: ReviewStatus; rating?: number },
   cursor?: string,
 ): Promise<ManagedReviewsPageDto> {
   const { rows, nextCursor } = await reviewPage(where, cursor);
@@ -274,7 +278,9 @@ export async function ownerReviews(
   const [{ data: reviews }, { review_window_days: days }] = await Promise.all([
     supabaseAdmin
       .from('store_reviews')
-      .select('id, order_id, rating, created_at')
+      .select(
+        'id, order_id, rating, comment, tags, created_at, items:item_ratings (order_item_id, rating)',
+      )
       .eq('user_id', user.id)
       .in(
         'order_id',
@@ -291,7 +297,18 @@ export async function ownerReviews(
         const until = editableUntilOf(review.created_at, order.pickup_verified_at, days);
         return [
           order.id,
-          { id: review.id, rating: review.rating, editableUntil: until.toISOString() },
+          {
+            id: review.id,
+            rating: review.rating,
+            // The whole review, so a change after a reload starts from what was sent (a change replaces it whole).
+            comment: review.comment,
+            tags: review.tags,
+            items: review.items.map((i) => ({
+              orderItemId: i.order_item_id,
+              liked: i.rating === 5,
+            })),
+            editableUntil: until.toISOString(),
+          },
         ];
       }
       const until =

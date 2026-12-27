@@ -286,6 +286,7 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
         <div className="mt-4 space-y-2 pb-2">
           {target && (
             <Button
+              data-testid="journey-handover"
               size="lg"
               fullWidth
               loading={busy}

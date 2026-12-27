@@ -395,6 +395,17 @@ describe('a café reports a review', () => {
       .get(`/api/stores/${storeId}/reviews/manage?status=FLAGGED`)
       .set(auth(manager.token));
     expect((narrowed.body.reviews as ManagedReviewDto[]).map((r) => r.id)).toEqual([flagged]);
+    const oneStar = await api()
+      .get(`/api/stores/${storeId}/reviews/manage?rating=1`)
+      .set(auth(manager.token));
+    expect((oneStar.body.reviews as ManagedReviewDto[]).map((r) => r.id)).toEqual([flagged]);
+    expect(all.body.reviews[0].storeName).toEqual(expect.any(String));
+    expect(all.body.reviews[0].storeName.length).toBeGreaterThan(0);
+    expectError(
+      await api().get(`/api/stores/${storeId}/reviews/manage?rating=6`).set(auth(manager.token)),
+      400,
+      'VALIDATION_ERROR',
+    );
   });
 
   it('is refused to staff (403) and an unknown or malformed review is 404', async () => {
@@ -510,6 +521,9 @@ describe("the owner's order", () => {
     ).toEqual({
       id: res.body.review.id,
       rating: 4,
+      comment: null,
+      tags: [],
+      items: [{ orderItemId: lineId, liked: true }],
       editableUntil: res.body.review.editableUntil,
     });
 

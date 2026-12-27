@@ -1,14 +1,17 @@
 import type { RequestHandler } from 'express';
 import { currentStore, requestContext } from '../middleware/auth';
 import type {
+  AdminStoreListQuery,
   AuditQuery,
   CreateBrandInput,
   CreateBrandInviteInput,
   StagingTeamAssignInput,
+  StoreStatusReasonInput,
   UpdateFlagInput,
   UpdateSettingsInput,
 } from '../schemas/admin.schema';
 import * as adminBrandService from '../services/adminBrand.service';
+import * as adminStoreService from '../services/adminStore.service';
 import * as auditService from '../services/audit.service';
 import * as flagsService from '../services/flags.service';
 import * as reconService from '../services/recon.service';
@@ -179,4 +182,44 @@ export const retryRefund: RequestHandler<{ refundId: string }> = async (req, res
       'Refund retried',
     );
   res.set('Cache-Control', 'no-store').json({ refund: toAdminRefundDto(refund) });
+};
+
+// Stores (P7.4). The reason an admin gives stays in the store row and its audit row, never in the log.
+export const listAdminStores: QueryHandler<AdminStoreListQuery> = async (req, res) => {
+  res.set('Cache-Control', 'no-store').json(await adminStoreService.listAdminStores(req.query));
+};
+
+const STORE_MOVES = { suspend: 'SUSPENDED', restore: 'ACTIVE', archive: 'ARCHIVED' } as const;
+
+/** POST /api/admin/stores/:storeId/suspend, /restore and /archive: one handler per move. */
+const moveStore =
+  (move: keyof typeof STORE_MOVES): BodyHandler<StoreStatusReasonInput, { storeId: string }> =>
+  async (req, res) => {
+    const ctx = requestContext(req);
+    const { store, changed } = await adminStoreService.changeStoreStatus(
+      req.params.storeId,
+      STORE_MOVES[move],
+      req.body.reason,
+      ctx,
+    );
+    // A repeat changed nothing: no line for it.
+    if (changed)
+      req.log.info(
+        { storeId: store.id, status: store.status, by: ctx.actor.id },
+        'Store status changed',
+      );
+    res.set('Cache-Control', 'no-store').json({ store });
+  };
+
+export const suspendStore = moveStore('suspend');
+export const restoreStore = moveStore('restore');
+export const archiveStore = moveStore('archive');
+
+/** GET /api/admin/stores/:storeId/view: the read-only support view (D8); each open leaves an audit row. */
+export const getStoreView: RequestHandler<{ storeId: string }> = async (req, res) => {
+  const ctx = requestContext(req);
+  const view = await adminStoreService.getStoreView(req.params.storeId, ctx);
+  req.log.info({ storeId: view.store.id, by: ctx.actor.id }, 'Store support view opened');
+  // A store's orders: never kept by the browser past the admin's sign-out.
+  res.set('Cache-Control', 'no-store').json(view);
 };

@@ -31,6 +31,7 @@ import { pickupHeadline } from '../features/orders/pickupRules';
 import { PushAsk } from '../features/notifications/PushAsk';
 import { asksForPushOnOrder } from '../features/notifications/notificationRules';
 import { ReportProblem } from '../features/complaints/ReportProblem';
+import { ReviewCard } from '../features/reviews/ReviewCard';
 import { useOrder } from '../features/orders/useOrder';
 import { PaymentStep } from '../features/checkout/PaymentStep';
 import { isAwaitingPayment } from '../features/checkout/paymentRules';
@@ -100,7 +101,7 @@ export function OrderPage() {
   const entries = timelineEntries(order);
 
   return (
-    <div className="space-y-4 pt-4">
+    <div className="space-y-4 pt-4" data-testid="journey-order-status" data-status={order.status}>
       {/* The sheet and its button leave with the cancel, so a screen reader would hear nothing of it. */}
       <p role="status" className="sr-only">
         {order.status === 'CANCELLED' && firstStatus !== 'CANCELLED' && 'Order cancelled'}
@@ -146,6 +147,18 @@ export function OrderPage() {
         }}
         onRefused={retry}
       />
+
+      {order.status === 'COLLECTED' && (
+        <ReviewCard
+          order={order}
+          onSent={(review) => {
+            mutate((held) => ({ ...held, review }));
+            // The café's stars and list are read again when their pages mount; only this order is on screen.
+            retry();
+          }}
+          onRefused={retry}
+        />
+      )}
 
       {asksForPushOnOrder(order.status) && <PushAsk />}
       {!isTerminal(order.status) && <WhatsAppAsk storeId={order.store.id} orderId={order.id} />}

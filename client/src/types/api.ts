@@ -533,9 +533,10 @@ export interface Order {
   review?: OrderReview | null;
 }
 
-/** The owner's review of an order, or (`id: null`) none yet and they may write one until `until`. */
+/** The owner's review of an order (its fields as on Review), or (`id: null`) none yet and they may write one until `until`. */
 export type OrderReview =
-  { id: string; rating: number; editableUntil: string } | { id: null; until: string };
+  | Pick<Review, 'id' | 'rating' | 'comment' | 'tags' | 'items' | 'editableUntil'>
+  | { id: null; until: string };
 
 /**
  * One moment in an order's life (P6.4), oldest first. `by` is a member's first name, `customer` or `system` on the
@@ -703,6 +704,36 @@ export interface AdminBrand {
   owner: { id: string; name: string; email: string } | null;
   /** The open invite, when there is one (even an expired one, until it is closed). */
   invite: BrandInvite | null;
+}
+
+/** One store on the admin's Stores list (GET /api/admin/stores). */
+export interface AdminStore {
+  id: string;
+  name: string;
+  slug: string;
+  brand: { id: string; name: string };
+  status: StoreStatus;
+  /** The reason given with the last suspend, restore or archive; null until an admin moved it. */
+  statusReason: string | null;
+  statusChangedAt: string | null;
+  /** What it still lacks before it could be published; empty: ready. */
+  missing: PublishMissing[];
+}
+
+export interface AdminStorePage {
+  stores: AdminStore[];
+  nextCursor: number | null;
+}
+
+/** An order on an admin's support view: the board's order with nothing about the customer's number. */
+export type AdminViewOrder = Omit<Order, 'hasPhone'>;
+
+/** GET /api/admin/stores/:storeId/view: read-only, and each open is audited. */
+export interface AdminStoreView {
+  store: ManagedStore;
+  brand: { id: string; name: string; slug: string };
+  menu: ManagedMenuItem[];
+  board: AdminViewOrder[];
 }
 
 /** GET /api/admin/staging/team (staging only): who can be put on a team, and where. */
@@ -1121,6 +1152,14 @@ export interface Review {
   editableUntil: string;
 }
 
+/** The body of POST /api/orders/:id/review. */
+export interface ReviewInput {
+  rating: number;
+  comment?: string;
+  tags?: string[];
+  items?: Review['items'];
+}
+
 /**
  * What a store did over a day, a month or a whole range (P7.1; docs/ANALYTICS.md). Money in paise. A month, a range
  * and a brand's sum carry null for the averages, the 90th percentile and the different customers: days cannot be added
@@ -1231,6 +1270,8 @@ export interface PublicReviewsPage {
 /** A review as its café's managers and an admin read it: every status, with the report and the decision on it. */
 export interface ManagedReview extends PublicReview {
   storeId: string;
+  /** The café's name now, whatever its status. */
+  storeName: string;
   orderId: string;
   status: Review['status'];
   reported: { reason: string; at: string } | null;

@@ -508,6 +508,42 @@ export interface AdminBrandDto {
   invite: BrandInviteDto | null;
 }
 
+/** One store on the admin's Stores list (P7.4): its brand, status, the reason an admin gave, and its go-live checklist. */
+export interface AdminStoreDto {
+  id: string;
+  name: string;
+  slug: string;
+  brand: { id: string; name: string };
+  status: StoreStatus;
+  /** The reason given with the last suspend, restore or archive; null until an admin moved it. */
+  statusReason: string | null;
+  statusChangedAt: string | null;
+  /** What it still lacks before it could be published (store_publish_missing); empty: ready. */
+  missing: PublishMissing[];
+}
+
+/** GET /api/admin/stores: one page, by name; `nextCursor` asks for the next (null: the last page). */
+export interface AdminStorePageDto {
+  stores: AdminStoreDto[];
+  nextCursor: number | null;
+}
+
+/**
+ * An order on an admin's support view of a store (D8): the board's order without `hasPhone`, so the view says nothing
+ * about the customer's number. Its type is built from OrderDto, and serializers.safe.test.ts checks its keys.
+ */
+export type AdminViewOrderDto = Omit<OrderDto, 'hasPhone'>;
+
+/** GET /api/admin/stores/:storeId/view: the store, its menu and its board, read-only; each open is audited. */
+export interface AdminStoreViewDto {
+  store: ManagedStoreDto;
+  brand: { id: string; name: string; slug: string };
+  /** The menu's items, archived ones left out. */
+  menu: ManagedMenuItemDto[];
+  /** The board as its staff see it: open orders, then the store's latest finished ones. */
+  board: AdminViewOrderDto[];
+}
+
 /** GET /api/admin/staging/team (staging only): who can be put on a team, and where. */
 export interface StagingTeamDto {
   people: { id: string; name: string; email: string; role: Role }[];
@@ -679,11 +715,12 @@ export interface OrderDto {
 }
 
 /**
- * The owner's review of an order: `editableUntil` as on ReviewDto; or, with `id: null`, none yet and they may write one
- * until `until` (collection + reviewWindowDays, while reviews are on).
+ * The owner's review of an order: its fields and `editableUntil` as on ReviewDto; or, with `id: null`, none yet and they
+ * may write one until `until` (collection + reviewWindowDays, while reviews are on).
  */
 export type OrderReviewDto =
-  { id: string; rating: number; editableUntil: string } | { id: null; until: string };
+  | Pick<ReviewDto, 'id' | 'rating' | 'comment' | 'tags' | 'items' | 'editableUntil'>
+  | { id: null; until: string };
 
 /**
  * One moment in an order's life (P6.4), from its domain events, oldest first. `by` is a store member's first name,
@@ -1168,6 +1205,8 @@ export interface PublicReviewsPageDto {
 /** A review as its café's managers and an admin read it: every status, with the report and the decision on it. */
 export interface ManagedReviewDto extends PublicReviewDto {
   storeId: string;
+  /** The café's name now, whatever its status (an admin's queue spans every café). */
+  storeName: string;
   orderId: string;
   status: ReviewDto['status'];
   reported: { reason: string; at: string } | null;
