@@ -22,7 +22,7 @@ const PHONE_CODE_RETRY_SECONDS = 24 * 60 * 60;
  * (never verifies a phone, docs/PERMISSIONS.md), an account that is gone, a number another customer has proved (one
  * person, one phone), a number outside PHONE_CODE_COUNTRY_CODES, and a send past the day's bounds per account, per
  * number and in all (RATE_LIMIT_PHONE_CODE_*, security scan F3 and F8). A call delivered again under the same
- * `webhookId` (its `webhook-id`) sends and counts nothing. The code and the number are never logged.
+ * `webhookId` (its `webhook-id`) after a send that went out sends and counts nothing; after one that failed, it tries again. The code and the number are never logged.
  */
 export async function deliverPhoneCode(
   { user, sms }: AuthSmsHookInput,
@@ -67,11 +67,22 @@ export async function deliverPhoneCode(
     .throwOnError();
   if (claim === 'REPEAT') return;
   if (claim !== 'OK') throw phoneCodeLimit(PHONE_CODE_RETRY_SECONDS);
-  await sender.sendTemplate(from, sms.phone, {
-    name: PHONE_CODE_TEMPLATE,
-    language: WHATSAPP_TEMPLATE_LANGUAGE,
-    bodyParams: [sms.otp],
-    urlButtonSuffix: sms.otp,
-  });
+  try {
+    await sender.sendTemplate(from, sms.phone, {
+      name: PHONE_CODE_TEMPLATE,
+      language: WHATSAPP_TEMPLATE_LANGUAGE,
+      bodyParams: [sms.otp],
+      urlButtonSuffix: sms.otp,
+    });
+  } catch (err) {
+    // A refused send is no send: its id is let go, so the same call delivered again tries once more. The attempt still
+    // counts, so a failing number is not retried without end.
+    await supabaseAdmin
+      .from('phone_code_sends')
+      .update({ webhook_id: null })
+      .eq('webhook_id', webhookId)
+      .throwOnError();
+    throw err;
+  }
   log.info({ userId: user.id }, 'Phone code sent');
 }

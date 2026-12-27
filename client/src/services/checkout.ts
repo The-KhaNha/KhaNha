@@ -12,8 +12,9 @@ export async function createCheckout(input: CheckoutInput): Promise<Checkout> {
   return request<Checkout>('/checkout', { method: 'POST', body: input });
 }
 
-/** What a payment confirm answers: the order, with the cancel offer its detail would carry. */
-export type ConfirmedOrder = Order & Pick<OrderDetail, 'cancel'>;
+/** What a payment confirm answers: the order, with the cancel offer its detail would carry (missing when it could not
+ * be read: the page keeps what it had and reads the order again). */
+export type ConfirmedOrder = Order & Partial<Pick<OrderDetail, 'cancel'>>;
 
 /**
  * Back from the payment page: the server asks the provider and answers the order, placed once paid. 409

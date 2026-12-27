@@ -272,6 +272,26 @@ describe('the Send SMS hook (part 07)', () => {
     expect(sends[0]?.n).toBe(1);
   });
 
+  // A send Meta refused is no send: the same call delivered again tries once more, and both attempts count.
+  it('a call whose send failed is sent when it is delivered again, and both attempts count', async () => {
+    const user = await newUser();
+    const body = { user: { id: user.id }, sms: { otp: '123456', phone: newNumber() } };
+    const id = `msg_${randomUUID()}`;
+    const before = fake.sent.length;
+    fake.answer = () => new Error('Meta is down');
+    try {
+      expect((await hook(body, undefined, id)).status).not.toBe(200);
+    } finally {
+      fake.answer = () => null;
+    }
+    expect((await hook(body, undefined, id)).status).toBe(200);
+    expect(fake.sent.length).toBe(before + 1);
+    const sends = localSql<{ n: number }>(
+      `select count(*)::int as n from public.phone_code_sends where user_id = '${user.id}'`,
+    );
+    expect(sends[0]?.n).toBe(2);
+  });
+
   it('claim_phone_code bounds each account, each number and the day, and forgets sends older than a day', async () => {
     const [a, b] = [await newUser(), await newUser()];
     const phone = newNumber();
