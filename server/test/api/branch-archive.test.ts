@@ -389,13 +389,6 @@ describe('archiving a chain (the owner)', () => {
     expect(
       (await archive(branch.mfaSecond, aal2, { confirmName: 'Delete Test Mfa Second' })).status,
     ).toBe(200);
-    // TEMPORARY PROBE: the database's own error behind the 500.
-    const probe = await supabaseAdmin.rpc('archive_brand', {
-      p_brand_id: mfaChain,
-      p_reason: 'probe',
-      p_owner_id: mfaOwner.id,
-    });
-    expect(JSON.stringify(probe.error ?? 'ok')).toBe('"ok"');
     const res = await archiveChain(mfaChain, aal2, { confirmName: ' delete test mfa chain ' });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.brand).toMatchObject({
@@ -504,5 +497,64 @@ describe('archiving a chain with no owner (an admin)', () => {
       ).status,
     ).toBe(200);
     expect(await eventsOf(ownerless, 'brand.archived')).toHaveLength(1);
+  });
+});
+
+describe('a late payment for a deleted branch', () => {
+  it('is refunded, not placed: REJECTED with STORE_CLOSED_AFTER_PAYMENT, the stock untouched', async () => {
+    const store = await newBranch(otherChain, 'Delete Test Late Payment');
+    // An abandoned checkout is not an open order, so the branch can be archived while its payment is still out.
+    const { data: order } = await supabaseAdmin
+      .from('orders')
+      .insert({
+        user_id: customer.id,
+        store_id: store,
+        store_name: 'Delete Test Late Payment',
+        customer_name: 'Test',
+        total_paise: 5_000,
+        estimated_ready_at: new Date().toISOString(),
+        status: 'ABANDONED',
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    const gatewayOrderId = `late-${tag}`;
+    await supabaseAdmin
+      .from('payments')
+      .insert({
+        order_id: order.id,
+        provider: 'fake',
+        gateway_order_id: gatewayOrderId,
+        amount_paise: 5_000,
+      })
+      .throwOnError();
+    await supabaseAdmin
+      .rpc('set_store_status', { p_store_id: store, p_status: 'ARCHIVED', p_reason: 'Test' })
+      .throwOnError();
+
+    const { data } = await supabaseAdmin
+      .rpc('confirm_payment', {
+        p_order_id: order.id,
+        p_provider: 'fake',
+        p_gateway_order_id: gatewayOrderId,
+        p_amount_paise: 5_000,
+        p_method: 'upi',
+        p_paid_at: new Date().toISOString(),
+        p_acceptance_enabled: false,
+      })
+      .throwOnError();
+    expect(data).toBe('REJECTED');
+    const { data: refunds } = await supabaseAdmin
+      .from('refunds')
+      .select('amount_paise, reason')
+      .eq('order_id', order.id)
+      .throwOnError();
+    expect(refunds).toEqual([{ amount_paise: 5_000, reason: 'LATE_PAYMENT' }]);
+    const rejected = await eventsOf(order.id, 'order.rejected');
+    expect(rejected).toEqual([
+      expect.objectContaining({
+        payload: expect.objectContaining({ reason: 'STORE_CLOSED_AFTER_PAYMENT' }),
+      }),
+    ]);
   });
 });

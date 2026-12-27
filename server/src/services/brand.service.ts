@@ -155,6 +155,9 @@ export async function pushTemplate(
   return changed;
 }
 
+const branchesOpen = () =>
+  new AppError(409, 'INVALID_STATUS_TRANSITION', 'Delete every branch of this chain first.');
+
 /**
  * Archives a chain and its template through archive_brand: an owner's (`ownerId`, else 404) or an admin's of a chain
  * with no owner (`ownerId` undefined, else 409 BRAND_HAS_OWNER). Every branch must be archived first (409
@@ -191,12 +194,7 @@ export async function archiveChain(
   } catch (err) {
     if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Brand not found.');
     if (raisedByDatabase(err, 'BRAND_HAS_OWNER')) throw brandHasOwner();
-    if (raisedByDatabase(err, 'BRANCHES_OPEN'))
-      throw new AppError(
-        409,
-        'INVALID_STATUS_TRANSITION',
-        'Delete every branch of this chain first.',
-      );
+    if (raisedByDatabase(err, 'BRANCHES_OPEN')) throw branchesOpen();
     // The write may have committed before its answer was lost.
     evict();
     throw err;
@@ -224,7 +222,18 @@ export async function archiveBrand(
     .throwOnError();
   if (!namesMatch(input.confirmName, brand.name))
     throw validationError("That isn't this chain's name.", 'confirmName');
-  if (brand.status !== 'ARCHIVED') await confirmSecondStep(user, input.code);
+  if (brand.status !== 'ARCHIVED') {
+    // Before the second step, so a refusal never spends an emailed code; archive_brand counts again under its lock.
+    const { count } = await supabaseAdmin
+      .from('stores')
+      .select('id', { count: 'exact', head: true })
+      .eq('brand_id', id)
+      .eq('is_template', false)
+      .neq('status', 'ARCHIVED')
+      .throwOnError();
+    if ((count ?? 0) > 0) throw branchesOpen();
+    await confirmSecondStep(user, input.code);
+  }
   await archiveChain(id, OWNER_DELETE_REASON, user.id, ctx);
   const [archived] = await listMyBrands({ ownedBrandIds: [id] });
   if (!archived) throw notFound('Brand not found.');

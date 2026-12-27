@@ -1,5 +1,5 @@
 import { CircleAlert } from 'lucide-react';
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../components/Button';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { Input } from '../../components/Input';
@@ -50,6 +50,15 @@ export function DeleteFlow({ kind, name, email, archive, onDone, onCancel }: Del
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
   const confirmLabel = kind === 'branch' ? t('Delete branch') : t('Delete chain');
+  // Back closes the flow even while it is busy (a sheet's lock covers its buttons, Escape and the backdrop): an
+  // authenticator check that ends after that must not go on to delete.
+  const live = useRef(true);
+  useEffect(
+    () => () => {
+      live.current = false;
+    },
+    [],
+  );
 
   async function send(body: ArchiveConfirmation) {
     setBusy(true);
@@ -101,6 +110,7 @@ export function DeleteFlow({ kind, name, email, archive, onDone, onCancel }: Del
       else setFailure(err);
       return setBusy(false);
     }
+    if (!live.current) return;
     await send({ confirmName: name });
   }
 

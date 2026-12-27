@@ -200,3 +200,264 @@ revoke execute on function public.stores_refuse_archived_brand() from public, an
 create trigger stores_refuse_archived_brand
   before insert on public.stores
   for each row execute function public.stores_refuse_archived_brand();
+
+-- A template is DRAFT while its chain lives and ARCHIVED with it (archive_brand); never live.
+alter table public.stores drop constraint stores_template_is_draft;
+alter table public.stores
+  add constraint stores_template_is_draft check (not is_template or status in ('DRAFT', 'ARCHIVED'));
+
+-- A late payment for an archived store's abandoned checkout is refunded, not placed: as in
+-- 20261225100000_preorder_cancel.sql, with the store's status read and STORE_CLOSED_AFTER_PAYMENT as the reason.
+create or replace function public.confirm_payment(
+  p_order_id uuid,
+  p_provider text,
+  p_gateway_order_id text,
+  p_amount_paise bigint,
+  p_method text,
+  p_paid_at timestamptz,
+  p_acceptance_enabled boolean,
+  p_promised_minutes integer default null,
+  p_actor jsonb default null,
+  p_request_id text default null
+)
+returns public.order_status
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_order record;
+  v_payment record;
+  v_store record;
+  v_line record;
+  v_run record;
+  v_restocked boolean := true;
+  -- The pre-order lost its place in its run (closed, skipped or full) while it was not paid for.
+  v_place_gone boolean := false;
+  -- The store was deleted (archived) while the order sat abandoned: it fulfils nothing.
+  v_store_closed boolean := false;
+  v_next public.order_status;
+  v_promise timestamptz;
+  v_business_date date;
+  v_token text;
+  -- The pre-order's run has had its reminder sweep.
+  v_reminded boolean := false;
+  v_run_id uuid;
+  v_run_skipped boolean;
+begin
+  perform set_config('app.actor', coalesce(p_actor::text, ''), true);
+  perform set_config('app.request_id', coalesce(p_request_id, ''), true);
+
+  -- A pre-order's run before the order (cancel_order's order): skipping or moving a run locks it, then its orders. For
+  -- update, so the later reads of the run in this transaction never need to raise a share lock (two would deadlock).
+  select window_run_id into v_run_id from public.orders where id = p_order_id;
+  if v_run_id is not null then
+    select skipped into v_run_skipped from public.order_window_runs where id = v_run_id for update;
+  end if;
+
+  select id, status, order_number, total_paise, store_id, window_run_id, pickup_from, pickup_until into v_order
+    from public.orders where id = p_order_id for update;
+  if not found then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+  select id, state into v_payment
+    from public.payments
+   where order_id = p_order_id and provider = p_provider and gateway_order_id = p_gateway_order_id
+     for update;
+  if not found then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+
+  if v_payment.state in ('PAID', 'PARTIALLY_REFUNDED', 'REFUNDED') then
+    return v_order.status;
+  end if;
+  if p_amount_paise is distinct from v_order.total_paise then
+    raise exception using
+      message = 'PAYMENT_AMOUNT_MISMATCH',
+      detail = jsonb_build_object('orderId', p_order_id, 'paidPaise', p_amount_paise, 'totalPaise', v_order.total_paise)::text;
+  end if;
+  if v_order.status not in ('PENDING_PAYMENT', 'ABANDONED') then
+    raise exception using
+      message = 'INVALID_STATUS_TRANSITION',
+      detail = jsonb_build_object('orderNumber', v_order.order_number, 'status', v_order.status)::text;
+  end if;
+
+  select status, commission_bps, acceptance_mode, acceptance_timeout_seconds, sla_buffer_minutes, prep_time_max_minutes,
+         timezone
+    into v_store from public.stores where id = v_order.store_id;
+  -- Archiving refuses while an order is unpaid-but-pending, so only an abandoned checkout can be paid late here: it is
+  -- refunded like a lost place, and takes no stock back.
+  if v_store.status = 'ARCHIVED' then
+    v_store_closed := true;
+    v_place_gone := true;
+  end if;
+
+  if v_order.status = 'ABANDONED' and v_order.window_run_id is not null then
+    -- Its place in the run was given up with its hold: it may take one again only while the run still takes orders.
+    -- The run's lock, as a checkout for it takes it, so the count is not read by both at once.
+    select r.skipped, r.cutoff_at, w.max_orders, w.deleted_at into v_run
+      from public.order_window_runs r
+      join public.order_windows w on w.id = r.window_id
+     where r.id = v_order.window_run_id
+       for update of r;
+    -- clock_timestamp(): a payment that waited on the run's lock while the close sweep counted it began before the
+    -- cutoff (cancel_order's reason).
+    if v_run.skipped or v_run.deleted_at is not null or clock_timestamp() >= v_run.cutoff_at
+       or (v_run.max_orders is not null and (
+         select count(*) from public.orders
+          where window_run_id = v_order.window_run_id and id <> p_order_id
+            and status not in ('ABANDONED', 'CANCELLED', 'REJECTED')
+       ) >= v_run.max_orders)
+       -- Each item's max_qty too: others may have taken its last portions while this one held none.
+       or exists (
+         select 1
+           from public.order_items mine
+           join public.order_window_runs r on r.id = v_order.window_run_id
+           join public.order_window_items i on i.window_id = r.window_id and i.menu_item_id = mine.menu_item_id
+          where mine.order_id = p_order_id and i.max_qty is not null
+          group by mine.menu_item_id, i.max_qty
+         having sum(mine.quantity) + coalesce((
+           select sum(oi.quantity)
+             from public.order_items oi
+             join public.orders o on o.id = oi.order_id
+            where o.window_run_id = v_order.window_run_id and o.id <> p_order_id
+              and oi.menu_item_id = mine.menu_item_id
+              and o.status not in ('ABANDONED', 'CANCELLED', 'REJECTED')
+         ), 0) > i.max_qty
+       ) then
+      v_place_gone := true;
+    end if;
+  end if;
+
+  -- Skipped while it was being paid: its orders were cancelled and refunded, and this one joins them. It still holds
+  -- its stock (an abandoned one gave it back with its hold).
+  if v_order.status = 'PENDING_PAYMENT' and v_order.window_run_id is not null and v_run_skipped then
+    v_place_gone := true;
+    perform public.return_order_stock(p_order_id);
+  end if;
+
+  if v_order.status = 'ABANDONED' and not v_place_gone then
+    begin
+      perform 1
+        from public.menu_items
+       where id in (select menu_item_id from public.order_items where order_id = p_order_id)
+       order by id
+         for no key update;
+      for v_line in
+        select oi.id, oi.menu_item_id, oi.quantity, m.stock_quantity
+          from public.order_items oi
+          join public.menu_items m on m.id = oi.menu_item_id
+         where oi.order_id = p_order_id
+         order by oi.menu_item_id, oi.line_number
+      loop
+        continue when v_line.stock_quantity is null;
+        update public.menu_items
+           set stock_quantity = stock_quantity - v_line.quantity
+         where id = v_line.menu_item_id and stock_quantity >= v_line.quantity;
+        if not found then
+          raise exception using message = 'LATE_STOCK_GONE';
+        end if;
+        update public.order_items set reserved_quantity = v_line.quantity where id = v_line.id;
+      end loop;
+    exception
+      when raise_exception then
+        if sqlerrm <> 'LATE_STOCK_GONE' then
+          raise;
+        end if;
+        v_restocked := false;
+    end;
+  end if;
+
+  update public.payments
+     set state = 'PAID', paid_at = coalesce(p_paid_at, now()), method = left(p_method, 40)
+   where id = v_payment.id;
+  perform public.post_journal(
+    'PAYMENT_CONFIRMED', p_order_id,
+    jsonb_build_array(
+      jsonb_build_object('account', 'GATEWAY_CLEARING', 'direction', 'DEBIT', 'amountPaise', v_order.total_paise),
+      jsonb_build_object('account', 'CUSTOMER_FUNDS', 'direction', 'CREDIT', 'amountPaise', v_order.total_paise)
+    ),
+    'PAYMENT_CONFIRMED:' || v_payment.id,
+    p_gateway_order_id
+  );
+  perform public.emit_event(
+    'payment.confirmed', 'payment', v_payment.id, v_order.store_id,
+    jsonb_build_object('orderId', p_order_id, 'provider', p_provider), p_actor, p_request_id
+  );
+
+  if v_place_gone or not v_restocked then
+    update public.orders
+       set status = 'REJECTED', payment_status = 'PAID', paid_at = coalesce(p_paid_at, now()), hold_expires_at = null
+     where id = p_order_id;
+    perform public.request_refund(p_order_id, v_order.total_paise, 'LATE_PAYMENT', p_actor, p_request_id);
+    perform public.emit_event(
+      'order.rejected', 'order', p_order_id, v_order.store_id,
+      jsonb_build_object('orderNumber', v_order.order_number, 'from', v_order.status, 'to', 'REJECTED',
+                         'reason', case when v_store_closed then 'STORE_CLOSED_AFTER_PAYMENT'
+                           when v_place_gone then 'ORDER_WINDOW_CLOSED_AFTER_PAYMENT'
+                           else 'STOCK_UNAVAILABLE_AFTER_PAYMENT' end),
+      p_actor, p_request_id
+    );
+    return 'REJECTED';
+  end if;
+
+  if v_order.window_run_id is not null then
+    v_promise := v_order.pickup_from;
+    v_next := 'PLACED';
+  else
+    v_promise := now() + make_interval(mins => case
+      when p_promised_minutes between 1 and 600 then p_promised_minutes
+      else v_store.prep_time_max_minutes
+    end);
+    v_next := case
+      when p_acceptance_enabled and (
+        v_store.acceptance_mode = 'ALL'
+        or (v_store.acceptance_mode = 'LIMITED_ITEMS'
+            and exists (select 1 from public.order_items where order_id = p_order_id and reserved_quantity > 0))
+      ) then 'AWAITING_ACCEPTANCE'
+      else 'PLACED'
+    end;
+  end if;
+
+  update public.orders
+     set status = v_next,
+         payment_status = 'PAID',
+         paid_at = coalesce(p_paid_at, now()),
+         hold_expires_at = null,
+         commission_bps = coalesce(v_store.commission_bps, (select default_commission_bps from public.site_settings)),
+         estimated_ready_at = v_promise,
+         promised_ready_at = v_promise,
+         sla_deadline = coalesce(v_order.pickup_until, v_promise + make_interval(mins => v_store.sla_buffer_minutes)),
+         acceptance_deadline = case when v_next = 'AWAITING_ACCEPTANCE'
+           then now() + make_interval(secs => v_store.acceptance_timeout_seconds) end
+   where id = p_order_id;
+
+  -- Last, after the stock locks: the counter row is the one lock every order at this store shares. A pre-order's token
+  -- is the pickup day's, so it is called out with that day's orders, not the day it was paid.
+  if v_order.window_run_id is not null then
+    -- `for share` waits for a reminder sweep under way (it locks the run for update), or makes the sweep skip the run
+    -- until this order is visible to it: one of the two reminds it. Before the counter row, so nobody waits holding it.
+    select reminded_at is not null and not skipped into v_reminded
+      from public.order_window_runs where id = v_order.window_run_id for share;
+    v_business_date := public.business_date(v_order.pickup_from, v_store.timezone);
+    v_token := public.next_pickup_token(v_order.store_id, v_business_date);
+    update public.orders set business_date = v_business_date, pickup_token = v_token where id = p_order_id;
+  else
+    v_token := public.give_pickup_token(p_order_id, v_order.store_id);
+  end if;
+  perform public.emit_event(
+    case when v_next = 'PLACED' then 'order.placed' else 'order.awaiting_acceptance' end,
+    'order', p_order_id, v_order.store_id,
+    jsonb_build_object('orderNumber', v_order.order_number, 'pickupToken', v_token),
+    p_actor, p_request_id
+  );
+  if v_reminded and v_order.pickup_until > now() then
+    perform public.emit_event(
+      'order.pickup_soon', 'order', p_order_id, v_order.store_id,
+      jsonb_build_object('orderNumber', v_order.order_number, 'status', v_next, 'windowRunId', v_order.window_run_id),
+      p_actor, p_request_id
+    );
+  end if;
+  return v_next;
+end;
+$$;

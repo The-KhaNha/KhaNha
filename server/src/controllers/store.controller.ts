@@ -189,15 +189,14 @@ export const publishStore: RequestHandler = async (req, res) => {
  * A repeat answers the archived store and logs nothing.
  */
 export const archiveStore: BodyHandler<ArchiveInput> = async (req, res) => {
-  const { id, status } = currentStore(req);
-  const store = await storeService.archiveStore(
+  const { id } = currentStore(req);
+  const { store, changed } = await storeService.archiveStore(
     id,
     req.body,
     currentUser(req),
     requestContext(req),
   );
-  if (status !== 'ARCHIVED')
-    req.log.info({ storeId: id, by: currentUser(req).id }, 'Branch deleted');
+  if (changed) req.log.info({ storeId: id, by: currentUser(req).id }, 'Branch deleted');
   res.json({ store });
 };
 

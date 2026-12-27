@@ -134,6 +134,8 @@ export function ManageStorePage() {
   const deleted = () => {
     dropPersisted(`store:${view.slug}`);
     dropPersisted(`store:${view.id}`);
+    // The list's reload below dies with this page: the saved list must not show the deleted branch meanwhile.
+    dropPersisted('stores');
     if (owner) brands.reload();
     reloadStores();
     navigate('/staff', { replace: true });

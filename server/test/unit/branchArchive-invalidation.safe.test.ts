@@ -84,6 +84,19 @@ describe('cache eviction on a delete', () => {
     expect(await evicted(BRANCH_KEYS)).toEqual(BRANCH_KEYS);
   });
 
+  it('says whether this request moved the branch, so only the one that did logs the delete', async () => {
+    db.changed = true;
+    expect((await archiveStore('ab', { confirmName: 'North Cafe' }, owner, ctx)).changed).toBe(
+      true,
+    );
+    // Two at once: the database archives once and answers the other false.
+    db.changed = false;
+    expect((await archiveStore('ab', { confirmName: 'North Cafe' }, owner, ctx)).changed).toBe(
+      false,
+    );
+    db.changed = true;
+  });
+
   it('a chain archive evicts its template, on a change, a repeat and a lost answer alike', async () => {
     await archiveChain('B', 'Deleted by the owner.', 'u', ctx);
     expect(await evicted(TEMPLATE_KEYS)).toEqual(TEMPLATE_KEYS);

@@ -133,6 +133,7 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | DELETE | `/stores/:storeId/schedule-exceptions/:exceptionId`         | user + `hours.edit`                                           | path: `exceptionId`                                                          | 204                                                            |
 | GET    | `/brands/mine`                                              | user                                                          | none                                                                         | 200 `{ brands: MyBrandDto[] }`                                 |
 | POST   | `/brands/:brandId/template/push`                            | user, owner of the brand                                      | body: [`pushTemplateSchema`](#post-brandsbrandidtemplatepush)                | 200 `{ updated: number }`                                      |
+| POST   | `/brands/:brandId/archive`                                  | user, owner of the brand                                      | body: [`archiveSchema`](#post-brandsbrandidarchive)                          | 200 `{ brand: MyBrandDto }`                                    |
 | GET    | `/brands/:brandId/analytics/summary`                        | user, owner of the brand                                      | query: `from`, `to`: [Analytics](#analytics)                                 | 200 `AnalyticsBrandSummaryDto`                                 |
 | POST   | `/brands/:brandId/stores`                                   | user, owner of the brand                                      | body: [`createStoreSchema`](#post-brandsbrandidstores)                       | 201 `{ store: ManagedStoreDto }`                               |
 | GET    | `/stores/:storeId/manage`                                   | user + `store.profile`                                        | none                                                                         | 200 `ManageStoreResponseDto`                                   |
@@ -1500,19 +1501,24 @@ one of its live branches (another brand's, the template, a `SUSPENDED` or `ARCHI
 brand." and nothing changes anywhere; so is a push whose new copies would take a branch past 500 live items, 409 `MENU_FULL`. Answers `{ updated }`, the copies changed or created (a copy that already matched is not written: a repeat answers 0 and leaves no event); drops each store's cached
 menu. One `menu.changed` per changed store; the audit rows share the request id.
 
-### Analytics
+### POST /brands/:brandId/archive
 
-Body as [`POST /stores/:storeId/archive`](#post-storesstoreidarchive), with the chain's name; the same second step. A
-branch not yet `ARCHIVED` is 409 `INVALID_STATUS_TRANSITION` ("Delete every branch of this chain first."). The chain
-and its template become `ARCHIVED` (the template's reason "Deleted by the owner."), its pending owner invite is
-revoked, and it emits `brand.archived`; it takes no new branch afterwards. Answers 200 `{ brand: MyBrandDto }`; a chain
-already archived is 200 with no code asked for and no event. The controller logs `Chain archived` with `brandId` and
-`by`.
 The owner archives ("deletes") a chain once every branch is deleted ("Delete chain" on My brands). Code: `requireAuth` →
 `writeLimiter` → `emailCodeLimiter` → `emailCodeHourlyLimiter` → `validate(archiveSchema)` →
 `brand.controller.archiveBrand` → `brand.service.archiveBrand` → `archive_brand` RPC ([SCHEMA.md](SCHEMA.md#stores)).
 Only the brand's owner may: anyone else, an admin and its managers included, and a malformed or unknown id get 404
 `NOT_FOUND` "Brand not found.".
+
+Body as [`POST /stores/:storeId/archive`](#post-storesstoreidarchive), with the chain's name; the same second step. A
+branch not yet `ARCHIVED` is 409 `INVALID_STATUS_TRANSITION` ("Delete every branch of this chain first."), checked
+before the second step so the refusal spends no emailed code (and again under the brand's lock). The chain
+and its template become `ARCHIVED` (the template's reason "Deleted by the owner."), its pending owner invite is
+revoked, and it emits `brand.archived`; it takes no new branch afterwards. Answers 200 `{ brand: MyBrandDto }`; a chain
+already archived is 200 with no code asked for and no event. The controller logs `Chain archived` with `brandId` and
+`by`.
+
+### Analytics
+
 A store's figures over a date range (P7.1), read from the rollups ([ANALYTICS.md](ANALYTICS.md#reading-a-range), which
 defines every figure and how a range sums them) and its payable from the ledger. Code: `requireAuth` →
 `requireStore('analytics.store')` (MANAGER and OWNER; STAFF, an ADMIN and a customer get 403, a store the caller may
@@ -1552,8 +1558,6 @@ the route does not take.
   another brand's store), by name, as `AnalyticsBranchDto` (`storeId`, `name`, `slug` and the range's
   `AnalyticsFiguresDto`), and `total`, the sum of the branches. Averages, the percentile and `uniqueCustomers` are null
   in both.
-
-### POST /brands/:brandId/archive
 
 ### GET /stores/:storeId/manage, /stores/:storeId/manage/hours
 

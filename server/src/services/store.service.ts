@@ -307,7 +307,7 @@ export async function archiveStore(
   input: ArchiveInput,
   user: Pick<AuthUser, 'id' | 'totpAt'>,
   ctx: RequestContext,
-): Promise<ManagedStoreDto> {
+): Promise<{ store: ManagedStoreDto; changed: boolean }> {
   const store = await getStore(storeId);
   if (!namesMatch(input.confirmName, store.name))
     throw validationError("That isn't this branch's name.", 'confirmName');
@@ -318,6 +318,7 @@ export async function archiveStore(
     if (open > 0) throw ordersOpen(open);
     await confirmSecondStep(user, input.code);
   }
-  await moveStore(storeId, 'ARCHIVED', OWNER_DELETE_REASON, ctx);
-  return toManagedStoreDto(await getStore(storeId));
+  // Whether this request moved it: of two at once, the database archives once and answers the other false.
+  const changed = await moveStore(storeId, 'ARCHIVED', OWNER_DELETE_REASON, ctx);
+  return { store: toManagedStoreDto(await getStore(storeId)), changed };
 }

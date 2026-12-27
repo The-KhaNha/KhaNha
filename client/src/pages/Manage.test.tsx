@@ -604,6 +604,8 @@ describe('/staff/:storeSlug/manage shell', () => {
     );
     await waitFor(() => expect(archiveStore).toHaveBeenCalledWith('d', { confirmName: 'Store d' }));
     await waitFor(() => expect(dropped).toHaveBeenCalledWith('store:d'));
+    // The saved store list too: its reload dies with the page, and it must not show the deleted branch.
+    expect(dropped).toHaveBeenCalledWith('stores');
     expect(await screen.findByRole('region', { name: 'Brew' })).toBeInTheDocument();
   });
 

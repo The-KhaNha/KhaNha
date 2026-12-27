@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../lib/supabase', () => ({
@@ -113,6 +113,22 @@ describe('DeleteFlow', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(verifyAuthenticatorCode).toHaveBeenCalledWith('482913');
     expect(archive).toHaveBeenLastCalledWith({ confirmName: 'North Cafe' });
+  });
+
+  it('sends no delete when the flow closed (Back) while the authenticator code was being checked', async () => {
+    archive.mockRejectedValueOnce(new ApiError(403, 'MFA_REQUIRED', 'Enter the code.'));
+    let verified = () => {};
+    verifyAuthenticatorCode.mockReturnValueOnce(
+      new Promise<void>((resolve) => (verified = resolve)),
+    );
+    const view = open();
+    confirmName();
+    await screen.findByLabelText('Code');
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '482913' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete branch' }));
+    view.unmount();
+    await act(async () => verified());
+    expect(archive).toHaveBeenCalledTimes(1);
   });
 
   it('a wrong authenticator code stays on the step and sends no delete', async () => {
