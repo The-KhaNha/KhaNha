@@ -95,14 +95,25 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
           <p className="mt-0.5 text-caption">
             The café missed the time it promised. You can wait, or cancel and get everything back.
           </p>
-          <Button variant="secondary" fullWidth className="mt-3" onClick={() => setAsking(true)}>
+          <Button
+            data-testid="journey-cancel-order"
+            variant="secondary"
+            fullWidth
+            className="mt-3"
+            onClick={() => setAsking(true)}
+          >
             Cancel for a full refund
           </Button>
         </div>
       )}
       {order.cancel && !late && (
         <>
-          <Button variant="secondary" fullWidth onClick={() => setAsking(true)}>
+          <Button
+            data-testid="journey-cancel-order"
+            variant="secondary"
+            fullWidth
+            onClick={() => setAsking(true)}
+          >
             Cancel order
           </Button>
           <p className="mt-2 text-caption text-muted">

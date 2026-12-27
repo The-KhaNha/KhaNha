@@ -68,6 +68,7 @@ export function ReportProblem({ order }: { order: { id: string; orderNumber: num
             {t("Tell the café's counter first. If it is not put right, report it here.")}
           </p>
           <Button
+            data-testid="journey-report-problem"
             variant="secondary"
             fullWidth
             className="mt-3"
