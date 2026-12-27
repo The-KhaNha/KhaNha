@@ -208,7 +208,16 @@ describe('metaWhatsAppSender', () => {
       'fetch',
       vi.fn(() => Promise.resolve(broken)),
     );
-    await expect(sender.sendText('1', '91', 'x')).rejects.toMatchObject({ retryable: true });
+    // Meta may have sent it: the outcome is unknown, so a phone code keeps its claim (no second code).
+    await expect(sender.sendText('1', '91', 'x')).rejects.toMatchObject({
+      retryable: true,
+      unknownOutcome: true,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new TypeError('fetch failed'))),
+    );
+    await expect(sender.sendText('1', '91', 'x')).rejects.toMatchObject({ unknownOutcome: true });
     vi.stubGlobal(
       'fetch',
       vi.fn(() => Promise.resolve(new Response('<html>', { status: 200 }))),
@@ -228,5 +237,8 @@ describe('metaWhatsAppSender', () => {
     expect(await retryable(400, 131047)).toBe(false);
     expect(await retryable(400, 132001)).toBe(false);
     expect(await retryable(400, 1)).toBe(false);
+    // Meta answered, so it did not send: a definite refusal, retryable or not.
+    answer(429, {});
+    await expect(sender.sendText('1', '91', 'x')).rejects.toMatchObject({ unknownOutcome: false });
   });
 });

@@ -2051,7 +2051,8 @@ Code: `webhooks.routes.ts` (raw body, at most 20 KB) → `authHook.controller.au
 - 409 `WHATSAPP_NOT_AVAILABLE` when no sender or `WHATSAPP_PLATFORM_PHONE_NUMBER_ID` is configured.
 - 200 `{}` at once, with no send and no count, for a `webhook-id` already sent (Supabase Auth retrying, or a replay of
   a signed call inside its 5-minute window; `claim_phone_code` answers `REPEAT`). A send Meta refused lets its id go
-  (the attempt still counts), so the same call delivered again tries once more.
+  (the attempt still counts), so the same call delivered again tries once more; one whose answer never came (a
+  network error, a timeout, a cut-off body) keeps it, since the code may have arrived.
 - 429 `RATE_LIMITED` ("Too many codes were asked for today. Please try again tomorrow.", `retryAfterSeconds` a day)
   when `claim_phone_code` refuses: the last day's sends reached `RATE_LIMIT_PHONE_CODE_USER_MAX` for
   the account, `RATE_LIMIT_PHONE_CODE_NUMBER_MAX` for the number or `RATE_LIMIT_PHONE_CODE_DAILY_MAX` in all (security

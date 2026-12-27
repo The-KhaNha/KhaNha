@@ -181,16 +181,19 @@ export type ErrorDetails =
 export class IntegrationError extends Error {
   /** An outage already logged at `error` for an earlier request: the error handler writes this repeat at `debug`. */
   readonly repeat: boolean;
+  /** No answer came (a network error, a timeout, a body cut off): the provider may have done it anyway. */
+  readonly unknownOutcome: boolean;
 
   constructor(
     public readonly provider: string,
     public readonly operation: string,
     public readonly retryable: boolean,
-    options: { cause: unknown; repeat?: boolean },
+    options: { cause: unknown; repeat?: boolean; unknownOutcome?: boolean },
   ) {
     super(`${provider} ${operation} failed`, { cause: options.cause });
     this.name = 'IntegrationError';
     this.repeat = options.repeat ?? false;
+    this.unknownOutcome = options.unknownOutcome ?? false;
   }
 }
 

@@ -3,7 +3,13 @@ import { WHATSAPP_TEMPLATE_LANGUAGE } from '../domain/notifications';
 import { whatsAppSender } from '../integrations/whatsapp';
 import type { AuthSmsHookInput } from '../schemas/auth.schema';
 import { env } from '../utils/env';
-import { forbidden, phoneCodeLimit, phoneTaken, whatsappNotAvailable } from '../utils/errors';
+import {
+  forbidden,
+  IntegrationError,
+  phoneCodeLimit,
+  phoneTaken,
+  whatsappNotAvailable,
+} from '../utils/errors';
 import { supabaseAdmin } from '../utils/supabase';
 
 /**
@@ -22,7 +28,8 @@ const PHONE_CODE_RETRY_SECONDS = 24 * 60 * 60;
  * (never verifies a phone, docs/PERMISSIONS.md), an account that is gone, a number another customer has proved (one
  * person, one phone), a number outside PHONE_CODE_COUNTRY_CODES, and a send past the day's bounds per account, per
  * number and in all (RATE_LIMIT_PHONE_CODE_*, security scan F3 and F8). A call delivered again under the same
- * `webhookId` (its `webhook-id`) after a send that went out sends and counts nothing; after one that failed, it tries again. The code and the number are never logged.
+ * `webhookId` (its `webhook-id`) after a send that went out, or whose answer never came, sends and counts nothing; after
+ * one Meta refused, it tries again. The code and the number are never logged.
  */
 export async function deliverPhoneCode(
   { user, sms }: AuthSmsHookInput,
@@ -75,8 +82,10 @@ export async function deliverPhoneCode(
       urlButtonSuffix: sms.otp,
     });
   } catch (err) {
-    // A refused send is no send: its id is let go, so the same call delivered again tries once more. The attempt still
-    // counts, so a failing number is not retried without end.
+    // A send Meta refused is no send: its id is let go, so the same call delivered again tries once more. The attempt
+    // still counts, so a failing number is not retried without end. One whose answer never came may have reached them,
+    // so it keeps the id: a second code never goes out for one call.
+    if (err instanceof IntegrationError && err.unknownOutcome) throw err;
     await supabaseAdmin
       .from('phone_code_sends')
       .update({ webhook_id: null })
