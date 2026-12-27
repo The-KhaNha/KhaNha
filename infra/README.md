@@ -17,7 +17,7 @@ terraform/
     compute/          the host (t4g.micro, standard credits), its first boot, the deploy document
     media/            the media bucket: private, versioned, CORS for the upload form, lifecycle rules
     cdn/              CloudFront (VPC origin to the host, the bucket at /media/*), the zone (or an existing one), the certificate
-    observability/    log groups, metric filters, 9 alarms, the dashboard, saved log queries
+    observability/    log groups, metric filters, 10 alarms, the dashboard, saved log queries
     email/            SES for khanha.in (production's root only): DKIM, MAIL FROM and DMARC records; Supabase Auth's mailer
 host/                 what the deploy document writes to the host and runs
   compose.prod.yml    web, api, worker, reconciler from ECR, with memory limits (scripts/ci/compose-parity.test.mjs)

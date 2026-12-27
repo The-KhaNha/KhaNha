@@ -670,7 +670,7 @@ rehearses (`scripts/ci/workflows.test.mjs`), and it needs a recorded release to 
 ### Alarms and the dashboard
 
 `infra/terraform/modules/observability` (P8 PR 08), inside CloudWatch's free allowances (10 alarms, 10 custom
-metrics, 3 dashboards, 5 GB of logs a month): 9 alarms, 8 custom metrics in `KhaNha/production`, the dashboard
+metrics, 3 dashboards, 5 GB of logs a month): all 10 alarms, 9 custom metrics in `KhaNha/production`, the dashboard
 `khanha-production`, and the log groups and saved queries in [LOGGING.md](LOGGING.md#shipping-and-the-metrics-line).
 Each alarm emails the `khanha-alerts` topic when it fires and again when it recovers. The bootstrap creates that topic
 in ap-south-1 and in us-east-1 (CloudFront's and ACM's metrics live there), so the address stays in the user's
@@ -685,17 +685,18 @@ P8 drill (14 December 2026): the API stopped about 01:18 IST, ALARM at 01:29, OK
 after `docker start`. Its ALARM email reached nobody, because both topics had lost their unconfirmed subscriptions
 ([infra/README.md "Alarms"](../infra/README.md#alarms)); the recovery, after re-subscribing, did.
 
-| Alarm                  | Fires when                                                                      | Source                                            | First look                                                            |
-| ---------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------- |
-| `…-cloudfront-5xx`     | more than 5% of CloudFront's responses are 5xx over 5 minutes                   | CloudFront (us-east-1): sees the host or API down | the host status alarm; `docker compose ps` in a Session Manager shell |
-| `…-api-5xx-rate`       | more than 2% of API requests answer 5xx over 5 minutes                          | the API's "Process metrics" line                  | the `errors-by-code` query                                            |
-| `…-api-p95`            | the API's p95 is above 1 s for 10 minutes                                       | the API's "Process metrics" line                  | the CPU credit balance; Supabase's status; the `slowest-routes` query |
-| `…-dead-letter`        | a job is dead-lettered                                                          | the worker's "Job dead-lettered" line             | the `dead-letters` query, then [JOBS.md](JOBS.md#runbook)             |
-| `…-queue-age`          | a queued message is older than 5 minutes, or the worker has not reported for 10 | the worker's "Process metrics" line               | the worker container; [JOBS.md](JOBS.md#runbook)                      |
-| `…-host-status`        | the host fails its status check for 2 minutes                                   | EC2                                               | auto-recovery acts on a failed system check; else replace the host    |
-| `…-host-memory`        | the host's used memory is above 85% for 10 minutes                              | `infra/host/host-metrics.sh`, every 5 minutes     | `rssMb` in each process's "Process metrics" line; `docker stats`      |
-| `…-cpu-credits`        | fewer than 30 CPU credits are left for 15 minutes                               | EC2                                               | standard credits throttle at 0: find the busy process, or `t4g.small` |
-| `…-certificate-expiry` | the domain's certificate expires within 21 days                                 | ACM (us-east-1)                                   | ACM's renewal status and the validation records in the zone           |
+| Alarm                        | Fires when                                                                      | Source                                            | First look                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------- |
+| `…-cloudfront-5xx`           | more than 5% of CloudFront's responses are 5xx over 5 minutes                   | CloudFront (us-east-1): sees the host or API down | the host status alarm; `docker compose ps` in a Session Manager shell |
+| `…-api-5xx-rate`             | more than 2% of API requests answer 5xx over 5 minutes                          | the API's "Process metrics" line                  | the `errors-by-code` query                                            |
+| `…-api-p95`                  | the API's p95 is above 1 s for 10 minutes                                       | the API's "Process metrics" line                  | the CPU credit balance; Supabase's status; the `slowest-routes` query |
+| `…-dead-letter`              | a job is dead-lettered                                                          | the worker's "Job dead-lettered" line             | the `dead-letters` query, then [JOBS.md](JOBS.md#runbook)             |
+| `…-reconciliation-exception` | the nightly reconciliation records an exception                                 | the reconciler's "Reconciliation exception" line  | `/admin` exceptions, then [PAYMENTS.md](PAYMENTS.md) "Runbook"        |
+| `…-queue-age`                | a queued message is older than 5 minutes, or the worker has not reported for 10 | the worker's "Process metrics" line               | the worker container; [JOBS.md](JOBS.md#runbook)                      |
+| `…-host-status`              | the host fails its status check for 2 minutes                                   | EC2                                               | auto-recovery acts on a failed system check; else replace the host    |
+| `…-host-memory`              | the host's used memory is above 85% for 10 minutes                              | `infra/host/host-metrics.sh`, every 5 minutes     | `rssMb` in each process's "Process metrics" line; `docker stats`      |
+| `…-cpu-credits`              | fewer than 30 CPU credits are left for 15 minutes                               | EC2                                               | standard credits throttle at 0: find the busy process, or `t4g.small` |
+| `…-certificate-expiry`       | the domain's certificate expires within 21 days                                 | ACM (us-east-1)                                   | ACM's renewal status and the validation records in the zone           |
 
 **Targets** (what the roadmap calls SLOs, measured by the alarms above): fewer than 2% of API requests answer 5xx,
 and the API's p95 stays under 1 s, each over any 5-minute window. They are targets for a dark, single-host

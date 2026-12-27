@@ -1,6 +1,7 @@
 # Logs, metrics and alarms (P8 PR 08), inside CloudWatch's free allowances: 10 alarms, 10 custom metrics, 3
-# dashboards and 5 GB of logs a month. This module uses 9 alarms, 8 custom metrics (5 from the logs below, 1 for dead
-# letters, 2 from the host's timer) and 1 dashboard. Adding an alarm or a metric starts billing past those counts.
+# dashboards and 5 GB of logs a month. This module uses all 10 alarms, 9 custom metrics (5 from the logs below, 1 for
+# dead letters, 1 for reconciliation exceptions, 2 from the host's timer) and 1 dashboard. Another alarm, or a metric
+# past the tenth, starts billing: merge or retire one first.
 
 locals {
   services = toset(["api", "web", "worker", "reconciler"])
@@ -10,6 +11,7 @@ locals {
   # rename can never silently blind an alarm.
   metrics_message     = "Process metrics"
   dead_letter_message = "Job dead-lettered"
+  recon_message       = "Reconciliation exception"
   api_line_fields = {
     ApiRequests = "requests"
     Api5xx      = "serverErrors"
@@ -85,6 +87,19 @@ resource "aws_cloudwatch_log_metric_filter" "reconciler_dead_letters" {
   }
 }
 
+# server/src/jobs/reconcile.ts logs one line per exception the nightly match records (docs/PAYMENTS.md).
+resource "aws_cloudwatch_log_metric_filter" "reconciliation_exceptions" {
+  name           = "ReconExceptions"
+  log_group_name = aws_cloudwatch_log_group.service["reconciler"].name
+  pattern        = "{ $.msg = \"${local.recon_message}\" }"
+
+  metric_transformation {
+    name      = "ReconExceptions"
+    namespace = var.namespace
+    value     = "1"
+  }
+}
+
 # --- Alarms ----------------------------------------------------------------------------------------------------------
 # Each one emails when it fires and again when it recovers. Missing data is not a breach (a quiet hour has no lines,
 # and the host being down is the status check's and CloudFront's to say), except for the queue age below.
@@ -147,6 +162,23 @@ resource "aws_cloudwatch_metric_alarm" "dead_letter" {
   alarm_description   = "A job was dead-lettered (docs/JOBS.md \"Runbook\")."
   namespace           = var.namespace
   metric_name         = "DeadLetters"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+}
+
+# Money that does not match the provider's report. The match runs nightly, so one email a night with exceptions; it
+# recovers by itself the next quiet period, while the exceptions stay open in /admin until resolved.
+resource "aws_cloudwatch_metric_alarm" "reconciliation_exception" {
+  alarm_name          = "${var.name}-reconciliation-exception"
+  alarm_description   = "The nightly reconciliation recorded an exception (docs/PAYMENTS.md \"Runbook\")."
+  namespace           = var.namespace
+  metric_name         = "ReconExceptions"
   statistic           = "Sum"
   period              = 300
   evaluation_periods  = 1

@@ -197,10 +197,12 @@ describe('the lines the production alarms read', () => {
     return [...block.matchAll(/=\s*"(\w+)"/g)].map((m) => m[1]);
   };
 
-  it('match the message the metrics timer and the runner log', () => {
+  it('match the message the metrics timer, the runner and the reconciler log', () => {
     expect(local('metrics_message')).toBe(PROCESS_METRICS_MSG);
     const runner = readFileSync(join(__dirname, '../src/jobs/runner.ts'), 'utf8');
     expect(runner).toContain(`'${local('dead_letter_message')}'`);
+    const reconcile = readFileSync(join(__dirname, '../src/jobs/reconcile.ts'), 'utf8');
+    expect(reconcile).toContain(`'${local('recon_message')}'`);
   });
 
   it("read fields the API's metrics line carries", async () => {
