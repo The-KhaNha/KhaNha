@@ -258,7 +258,7 @@ otherwise. Props: `item: Pick<MenuItem, 'isAvailable' | 'stockQuantity'>`, `clas
 **`StoreCard`** / **`StoreCardSkeleton`** (`StoreCard.tsx`). `variant="full"` (default): the store page's card: storefront photo (a plain `<img>`,
 not `FoodPhoto`, through `useSharperPhoto`: the 400w file first), `OpenPill`, name, tagline, prep-time chip and a "View Menu" `ButtonLink` to `/s/<slug>/menu`. Props: `store: Store`,
 `className?`. `variant="compact"`: one row of the store list, the whole card a link to `/s/<slug>` (80px photo, name, area, `OpenPill`); props `store: StoreSummary`, `priority?`, `to?` (the link target; the staff selector points it at a store's board or Manage page)
-(the list's first card: eager, `fetchpriority="high"`; the rest are lazy). The skeleton takes `className?` and the same `variant`.
+(the list's first card: eager, `fetchpriority="high"`; the rest are lazy). In both, a photo that fails to load is taken out, so the card's surface shows instead of a broken-image box. The skeleton takes `className?` and the same `variant`.
 
 **`OpenPill`** (`OpenPill.tsx`). The store's open state: `OPEN` with a slow green pulse, `CLOSING_SOON` and `PAUSED` in gold, `CLOSED` and `UNAVAILABLE` in slate.
 Props: `state: OpenStateName`, `label?: string | null` (the server's `openLabel`, "Closes at 9:00 PM", "Closed for Diwali", "Paused · back at 3:40 PM"; the state's name when absent), `className?`.
