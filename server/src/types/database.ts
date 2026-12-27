@@ -2022,6 +2022,7 @@ export type Database = {
           phone_hash: string;
           sent_at: string;
           user_id: string;
+          webhook_id: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -2029,12 +2030,14 @@ export type Database = {
           phone_hash: string;
           sent_at: string;
           user_id: string;
+          webhook_id?: string | null;
         };
         Update: {
           id?: never;
           phone_hash?: string;
           sent_at?: string;
           user_id?: string;
+          webhook_id?: string | null;
         };
         Relationships: [
           {
@@ -3741,6 +3744,7 @@ export type Database = {
           p_phone_max: number;
           p_user_id: string;
           p_user_max: number;
+          p_webhook_id?: string;
         };
         Returns: string;
       };

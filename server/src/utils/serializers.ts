@@ -30,6 +30,7 @@ import type {
   ModifierGroupDto,
   MenuItemDto,
   NotificationDto,
+  OrderCancelDto,
   OrderDetailDto,
   OrderDto,
   OrderItemDto,
@@ -615,12 +616,21 @@ export function toOrderDetailDto(
       at: toIso(event.occurred_at),
       by: by(event.actor),
     })),
-    cancel: cancel && {
+    cancel: toOrderCancelDto(cancel),
+  };
+}
+
+/** The owner's cancel offer (order.service customerCancel), as the order detail and the payment confirm carry it. */
+export function toOrderCancelDto(
+  cancel: { until: Date | null; refundPercent: number; refundPaise: number } | null,
+): OrderCancelDto | null {
+  return (
+    cancel && {
       until: cancel.until?.toISOString() ?? null,
       refundPercent: cancel.refundPercent,
       refundPaise: cancel.refundPaise,
-    },
-  };
+    }
+  );
 }
 
 function toPickupDto(order: OrderWithDetails, token: string, forOwner: boolean) {

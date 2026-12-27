@@ -2,9 +2,10 @@ import type { RequestHandler } from 'express';
 import { currentUser, requestContext } from '../middleware/auth';
 import type { CreateCheckoutInput, QuoteInput } from '../schemas/order.schema';
 import * as checkoutService from '../services/checkout.service';
+import { customerCancel } from '../services/order.service';
 import type { CheckoutDto, CheckoutQuoteDto } from '../types/api';
 import type { BodyHandler } from '../types/http';
-import { toOrderDto } from '../utils/serializers';
+import { toOrderCancelDto, toOrderDto } from '../utils/serializers';
 
 export const createCheckout: BodyHandler<CreateCheckoutInput> = async (req, res) => {
   const {
@@ -67,7 +68,17 @@ export const confirmPayment: RequestHandler<{ id: string }> = async (req, res) =
     },
     'Payment confirm',
   );
-  res.json({ order });
+  // The order page shows this answer before it reads the order again: the cancel offer the detail would carry. The
+  // payment is settled by now, so an offer that cannot be read is left out (the page keeps what it had and reads the
+  // order again), never answered as null, which would say they may not cancel.
+  const cancel = await customerCancel(row, currentUser(req).role).then(
+    toOrderCancelDto,
+    (err: unknown) => {
+      req.log.warn({ err, orderId: order.id }, 'Cancel offer unavailable');
+      return undefined;
+    },
+  );
+  res.json({ order: cancel === undefined ? order : { ...order, cancel } });
 };
 
 /** POST /api/orders/:id/payment/session: a payment page again for the same checkout, while its hold lasts. */
