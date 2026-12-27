@@ -24,6 +24,23 @@ export function formatPrice(value: number): string {
   return priceFormatter.format(value);
 }
 
+const paiseFormatter = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+/** Paise as rupees: whole ones like any price, a part rupee with its paise ("₹12.50") rather than rounded. */
+export function formatPaise(paise: number): string {
+  return paise % 100 === 0 ? formatPrice(paise / 100) : paiseFormatter.format(paise / 100);
+}
+
+/** "19 Sep 2026" for a calendar day (YYYY-MM-DD), which names no moment and so no time zone. */
+export function formatDay(day: string): string {
+  return dayYearFormatter.format(new Date(`${day}T00:00:00`));
+}
+
 /** "7:42 PM" */
 export function formatTime(input: string | Date): string {
   const date = typeof input === 'string' ? new Date(input) : input;
