@@ -23,7 +23,7 @@ import type {
   AnalyticsSummaryDto,
 } from '../types/api';
 import { toAnalyticsFiguresDto } from '../utils/serializers';
-import { supabaseAdmin } from '../utils/supabase';
+import { readAll, supabaseAdmin } from '../utils/supabase';
 import { assertOwnsBrand } from './brand.service';
 import { getStoreById } from './store.service';
 
@@ -141,9 +141,13 @@ export async function getBrandSummary(
   { from, to }: AnalyticsRangeQuery,
 ): Promise<AnalyticsBrandSummaryDto> {
   assertOwnsBrand(brandId, user);
-  const { data } = await supabaseAdmin
-    .rpc('analytics_brand_summary', { p_brand_id: brandId.toLowerCase(), p_from: from, p_to: to })
-    .throwOnError();
+  // Every branch, past the Data API's row cap: the total is their sum.
+  const data = await readAll((first, last) =>
+    supabaseAdmin
+      .rpc('analytics_brand_summary', { p_brand_id: brandId.toLowerCase(), p_from: from, p_to: to })
+      .range(first, last)
+      .throwOnError(),
+  );
   const branches = data.map(({ store_id, name, slug, ...sums }) => ({
     storeId: store_id,
     name,

@@ -408,6 +408,47 @@ describe('GET …/analytics/hours', () => {
     expect(res.body.hours[18]).toMatchObject({ hour: 18, orders: 1 });
     expect(res.body.hours[3]).toEqual({ hour: 3, orders: 0, avgPrepMinutes: null });
   });
+
+  it("weights each day's preparation time by the orders it measured, not by all its orders", async () => {
+    // Day one: 100 orders at 09:00, one measured at 10 minutes (the rest pre-orders); day two: one at 30 minutes.
+    const days = ['2025-01-06', '2025-01-07'];
+    await supabaseAdmin
+      .from('analytics_store_hourly')
+      .insert([
+        {
+          store_id: store.a1,
+          business_date: days[0]!,
+          hour: 9,
+          orders: 100,
+          avg_prep_minutes: 10,
+          prep_orders: 1,
+        },
+        {
+          store_id: store.a1,
+          business_date: days[1]!,
+          hour: 9,
+          orders: 1,
+          avg_prep_minutes: 30,
+          prep_orders: 1,
+        },
+      ])
+      .throwOnError();
+    try {
+      const res = await as(
+        users.manager,
+        storePath(store.a1, 'hours', { from: days[0]!, to: days[1]! }),
+      );
+      expect(res.status).toBe(200);
+      expect(res.body.hours[9]).toEqual({ hour: 9, orders: 101, avgPrepMinutes: 20 });
+    } finally {
+      await supabaseAdmin
+        .from('analytics_store_hourly')
+        .delete()
+        .eq('store_id', store.a1)
+        .in('business_date', days)
+        .throwOnError();
+    }
+  });
 });
 
 describe('GET …/analytics/payouts', () => {

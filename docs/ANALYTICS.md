@@ -76,10 +76,11 @@ time. `server/src/domain/analytics.ts` holds the rules and `20261226150000_analy
   `menu_item_id`, with the dish's current `menu_items.name`; the top 20 by portions (ties by name). The bottom list also
   holds the store's live dishes (`archived_at is null`) that sold nothing, at 0.
 - **Hours** (`analytics_store_hours`): the 24 hours, `sum(orders)` each, and `avg_prep_minutes` as
-  `sum(avg_prep_minutes * orders) / sum(orders)` over the days that have one: weighted by the hour's orders, which
-  include the pre-orders and unfinished orders that have no preparation time, so it leans toward the busier days.
+  `sum(avg_prep_minutes * prep_orders) / sum(prep_orders)` over the days that have one: weighted by the orders each
+  day's average measured (`prep_orders`: not pre-orders, not orders never marked READY). A row rolled up before that
+  column existed has it null and weighs by its `orders` until its day is rebuilt.
 - **A brand** (`analytics_brand_summary`): each branch's sums as above (any status, never the template), and the brand's
-  total is the sum of its branches.
+  total is the sum of its branches, all of them read (a page of 1000 at a time, past the Data API's row cap).
 
 ### Payouts
 

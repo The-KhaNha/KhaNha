@@ -177,6 +177,7 @@ export type Database = {
           business_date: string;
           hour: number;
           orders: number;
+          prep_orders: number | null;
           store_id: string;
         };
         ComputedFields: never;
@@ -185,6 +186,7 @@ export type Database = {
           business_date: string;
           hour: number;
           orders: number;
+          prep_orders?: number | null;
           store_id: string;
         };
         Update: {
@@ -192,6 +194,7 @@ export type Database = {
           business_date?: string;
           hour?: number;
           orders?: number;
+          prep_orders?: number | null;
           store_id?: string;
         };
         Relationships: [

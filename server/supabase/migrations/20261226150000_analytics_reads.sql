@@ -43,8 +43,100 @@ as $$
    limit p_limit;
 $$;
 
+-- An hour's preparation average is over the orders it measured (not pre-orders, not orders never marked READY), so a
+-- range weights each day by that count, not by all its orders. Null on rows rolled up before this column: those weigh
+-- by their orders, as before, until the day is rebuilt.
+alter table public.analytics_store_hourly add column prep_orders integer;
+
+-- As in 20261225120200_analytics_rollups.sql, now also recording each hour's measured orders.
+create or replace function public.rebuild_store_day(p_store_id uuid, p_date date)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  -- The sweep and the nightly run may reach one day at once.
+  perform pg_advisory_xact_lock(hashtextextended('analytics:' || p_store_id::text || p_date::text, 0));
+
+  delete from public.analytics_store_daily where store_id = p_store_id and business_date = p_date;
+  delete from public.analytics_item_daily where store_id = p_store_id and business_date = p_date;
+  delete from public.analytics_store_hourly where store_id = p_store_id and business_date = p_date;
+
+  insert into public.analytics_store_daily (
+    store_id, business_date, orders_paid, orders_collected, orders_expired, orders_cancelled, orders_rejected,
+    gross_sales_paise, refunds_paise, net_sales_paise, commission_paise, avg_accept_seconds, avg_prep_minutes,
+    p90_prep_minutes, sla_breaches, unique_customers, new_customers, rating_count, rating_sum
+  )
+  with day as (
+    select d.*,
+           coalesce((select sum(r.amount_paise) from public.refunds r where r.order_id = d.id), 0)::bigint
+             as refunded,
+           case when d.window_run_id is null
+                then extract(epoch from (d.ready_at - coalesce(d.accepted_at, d.paid_at))) / 60 end as prep
+      from public.analytics_day_orders(p_store_id, p_date) d
+  ),
+  reviews as (
+    select count(*)::integer as n, coalesce(sum(r.rating), 0)::integer as total
+      from public.store_reviews r
+     where r.status = 'PUBLISHED' and r.order_id in (select id from day)
+  )
+  select p_store_id, p_date,
+         count(*),
+         count(*) filter (where status = 'COLLECTED'),
+         count(*) filter (where status = 'EXPIRED'),
+         count(*) filter (where status = 'CANCELLED'),
+         count(*) filter (where status = 'REJECTED'),
+         coalesce(sum(total_paise), 0),
+         coalesce(sum(refunded), 0),
+         coalesce(sum(total_paise - refunded), 0),
+         -- As post_order_settled takes it: on what the order kept, at the rate snapshotted at payment.
+         coalesce(sum(round(greatest(total_paise - refunded, 0) * coalesce(commission_bps, 0) / 10000.0)), 0),
+         round(avg(extract(epoch from (accepted_at - paid_at)))),
+         avg(prep),
+         percentile_cont(0.9) within group (order by prep),
+         count(*) filter (where sla_breached_at is not null),
+         count(distinct user_id),
+         count(distinct user_id) filter (where not exists (
+           select 1
+             from public.orders e
+             join public.stores s on s.id = e.store_id
+            where e.user_id = day.user_id and e.store_id = p_store_id and e.paid_at is not null
+              and coalesce(e.business_date, public.business_date(e.created_at, s.timezone)) < p_date
+         )),
+         (select n from reviews),
+         (select total from reviews)
+    from day;
+
+  insert into public.analytics_item_daily (
+    store_id, business_date, menu_item_id, template_item_id, qty_sold, gross_sales_paise, qty_refunded
+  )
+  select p_store_id, p_date, i.menu_item_id, m.template_item_id,
+         sum(i.quantity),
+         sum(i.line_total_paise),
+         -- Refunds are by order, not by line: an item counts as refunded when its whole order was.
+         coalesce(sum(i.quantity) filter (where
+           (select coalesce(sum(r.amount_paise), 0) from public.refunds r where r.order_id = d.id) >= d.total_paise), 0)
+    from public.analytics_day_orders(p_store_id, p_date) d
+    join public.order_items i on i.order_id = d.id
+    join public.menu_items m on m.id = i.menu_item_id
+   group by i.menu_item_id, m.template_item_id;
+
+  -- A pre-order loads the kitchen at its pickup time, not when it was paid.
+  insert into public.analytics_store_hourly (store_id, business_date, hour, orders, avg_prep_minutes, prep_orders)
+  select p_store_id, p_date,
+         extract(hour from coalesce(d.pickup_from, d.paid_at) at time zone s.timezone),
+         count(*),
+         avg(extract(epoch from (d.ready_at - coalesce(d.accepted_at, d.paid_at))) / 60)
+           filter (where d.window_run_id is null),
+         count(d.ready_at) filter (where d.window_run_id is null)
+    from public.analytics_day_orders(p_store_id, p_date) d
+    join public.stores s on s.id = p_store_id
+   group by 3;
+end;
+$$;
+
 -- The 24 clock hours over the range, an hour with no orders as zero. An hour's preparation time is each day's average
--- weighted by that day's orders in the hour.
+-- weighted by the orders it measured that day (prep_orders; orders on a row from before that column).
 create function public.analytics_store_hours(p_store_id uuid, p_from date, p_to date)
 returns table (hour integer, orders bigint, avg_prep_minutes numeric)
 language sql
@@ -57,8 +149,9 @@ as $$
     left join (
       select d.hour,
              sum(d.orders)::bigint as orders,
-             round(sum(d.avg_prep_minutes * d.orders)
-                   / nullif(sum(d.orders) filter (where d.avg_prep_minutes is not null), 0), 2) as avg_prep_minutes
+             round(sum(d.avg_prep_minutes * coalesce(d.prep_orders, d.orders))
+                   / nullif(sum(coalesce(d.prep_orders, d.orders)) filter (where d.avg_prep_minutes is not null), 0),
+                   2) as avg_prep_minutes
         from public.analytics_store_hourly d
        where d.store_id = p_store_id and d.business_date between p_from and p_to
        group by d.hour
