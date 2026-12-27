@@ -145,6 +145,10 @@ beforeAll(async () => {
   // The second factor ends the account's other sessions: aal1 is a password sign-in made after it.
   aal2 = (await signInWithSecondFactor(mfaOwner)).token;
   aal1 = (await signInAgain(mfaOwner)).token;
+  // An authenticator stands as the step-up only once a day old (security scan F3): this one was enrolled long ago.
+  localExec(
+    `update auth.mfa_factors set created_at = now() - interval '2 days' where user_id = '${mfaOwner.id}'`,
+  );
 }, 90_000);
 
 afterAll(async () => {
