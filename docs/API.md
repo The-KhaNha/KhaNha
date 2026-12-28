@@ -334,15 +334,17 @@ Body (`server/src/schemas/auth.schema.ts`):
 | `password` | string | required, 6–72 characters (bcrypt reads only the first 72 bytes), never trimmed, not only spaces ("Password cannot be only spaces."), no lone surrogate |
 | `phone`    | string | required; see [phone numbers](#shared-field-rules)                                                                                                      |
 
-The service calls `auth.admin.createUser` with `email_confirm: true` and `user_metadata: { name, phone }`. The
+The service first refuses a number another account has verified (`assertPhoneFree`, one person, one phone: TODO 59),
+then calls `auth.admin.createUser` with `email_confirm: true` and `user_metadata: { name, phone }`. The
 `on_auth_user_created` trigger creates a `CUSTOMER` profile (see [SCHEMA.md](SCHEMA.md#handle_new_user)). No email is
 sent. The response is the new profile. The client then signs in with supabase-js.
 
-| Status | Code               | When                                                                                    |
-| ------ | ------------------ | --------------------------------------------------------------------------------------- |
-| 201    |                    | `{ user: UserDto }`                                                                     |
-| 400    | `VALIDATION_ERROR` | a field fails the schema; Supabase Auth says `email_address_invalid` or `weak_password` |
-| 409    | `EMAIL_TAKEN`      | Supabase Auth says `email_exists` or `user_already_exists`                              |
+| Status | Code               | When                                                                                             |
+| ------ | ------------------ | ------------------------------------------------------------------------------------------------ |
+| 201    |                    | `{ user: UserDto }`                                                                              |
+| 400    | `VALIDATION_ERROR` | a field fails the schema; Supabase Auth says `email_address_invalid` or `weak_password`          |
+| 409    | `EMAIL_TAKEN`      | Supabase Auth says `email_exists` or `user_already_exists`                                       |
+| 409    | `PHONE_TAKEN`      | another non-admin account has verified this number; no account is made, `details.field: 'phone'` |
 
 ### GET /auth/me
 
@@ -361,13 +363,14 @@ out of `auth.users` (`profiles_forget_unproved_auth_phone`), so the old number i
 | ------- | ------ | ------------------------------------------------------------------------------------------------ |
 | `phone` | string | required, so a number can be changed and never cleared; see [phone numbers](#shared-field-rules) |
 
-| Status | Code               | When                                                                              |
-| ------ | ------------------ | --------------------------------------------------------------------------------- |
-| 200    |                    | `{ user: UserDto }`                                                               |
-| 400    | `VALIDATION_ERROR` | `phone` missing, blank or not a number (`details.field` is `phone`)               |
-| 401    | `UNAUTHORIZED`     | not signed in                                                                     |
-| 401    | `UNAUTHORIZED`     | the account was reclaimed after this session's token was issued, even mid-request |
-| 429    | `RATE_LIMITED`     | the write limit                                                                   |
+| Status | Code               | When                                                                                                              |
+| ------ | ------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| 200    |                    | `{ user: UserDto }`                                                                                               |
+| 400    | `VALIDATION_ERROR` | `phone` missing, blank or not a number (`details.field` is `phone`)                                               |
+| 409    | `PHONE_TAKEN`      | another non-admin account has verified this number (`assertPhoneFree`); nothing changes, `details.field: 'phone'` |
+| 401    | `UNAUTHORIZED`     | not signed in                                                                                                     |
+| 401    | `UNAUTHORIZED`     | the account was reclaimed after this session's token was issued, even mid-request                                 |
+| 429    | `RATE_LIMITED`     | the write limit                                                                                                   |
 
 The write itself checks `sessions_revoked_at` against the token's `iat` (`notRevokedSince`), as checkout's first phone
 save does, so a reclaim that lands after `requireAuth` passed still stops an old session's number (review of #368).

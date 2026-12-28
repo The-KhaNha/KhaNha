@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 // One real checkout on staging after its deploy (playwright.staging.config.ts): sign in as the seeded customer, open the
-// first store, add its first available item and pay. It reaches the real API, database and payment provider, which the
+// seeded store, add its first available item and pay. It reaches the real API, database and payment provider, which the
 // image and public smokes (scripts/ci/image-smoke.sh, deploy-smoke.sh) do not. With the fake provider
 // (PAYMENT_PROVIDER=fake, its own page) it pays and lands on the placed order. With Razorpay (test mode, since
 // 24 December 2026) it stops once Razorpay's popup is open: the checkout made a real test-mode order with staging's
@@ -10,6 +10,10 @@ import { expect, test } from '@playwright/test';
 // manual test-mode runs and the adapter's contract suite. Drive it here if a test-mode regression ever slips past them.
 const email = process.env.SMOKE_EMAIL;
 const password = process.env.SMOKE_PASSWORD;
+// The seeded store by name, never the list's first: staging gains stores people try things on (one whose dishes were all
+// switched off sorted first on 28 December 2026 and failed every deploy's smoke). Not `campus-cafe`: the staging journeys
+// pause that one (store-writes.spec.ts), and a journey killed mid-pause would fail this smoke for up to 15 minutes.
+const store = 'brew-lane-north-gate';
 
 test('a customer places an order on a phone', async ({ page }) => {
   // A skip would let the browser job finish green without placing an order, so a missing secret fails it.
@@ -38,8 +42,8 @@ test('a customer places an order on a phone', async ({ page }) => {
   await expect(page).not.toHaveURL(/\/login/);
 
   await page.goto('/');
-  await page.locator('a[href^="/s/"]').first().click();
-  await page.locator('a[href$="/menu"]').first().click();
+  await page.locator(`a[href="/s/${store}"]`).first().click();
+  await page.locator(`a[href="/s/${store}/menu"]`).first().click();
   await page
     .getByRole('button', { name: /^Add .+ to cart$/ })
     .first()

@@ -18,6 +18,7 @@ import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
 import {
   createTestUser,
+  deleteAccountByEmail,
   deleteTestUser,
   expectError,
   LOCAL_DB_URL,
@@ -645,6 +646,83 @@ const setFlagOnce = async (key: string, enabled: boolean) => {
   await supabaseAdmin.from('feature_flags').update({ enabled }).eq('key', key).throwOnError();
   invalidate('feature_flags');
 };
+
+// TODO 59 (the user, 28 December 2026): a verified number is the limit on throwaway accounts, so nobody signs up with,
+// or switches to, a number another account has verified. An unverified one still may: typing a number proves nothing.
+describe('one person, one phone: signing up and changing the number', () => {
+  const verify = (user: TestUser, phone: string) =>
+    supabaseAdmin
+      .from('profiles')
+      .update({ phone: `+${phone}`, phone_verified_at: new Date().toISOString() })
+      .eq('id', user.id)
+      .throwOnError();
+  const register = (phone: string, typed = phone.slice(2)) => {
+    const email = `test-${randomUUID()}@example.test`;
+    return {
+      email,
+      res: api()
+        .post('/api/auth/register')
+        .send({ name: 'Phone Tester', email, password: 'validpw1', phone: typed }),
+    };
+  };
+
+  it('refuses to register with a number another account verified, and creates nothing', async () => {
+    const holder = await newUser();
+    const phone = newNumber();
+    await verify(holder, phone);
+    // As typed locally, and with the international prefix (00), which is stored as typed (+0091…).
+    for (const typed of [phone.slice(2), `00${phone}`]) {
+      const { email, res } = register(phone, typed);
+      const answer = await res;
+      expectError(answer, 409, 'PHONE_TAKEN');
+      expect(answer.body.error.details).toEqual({ field: 'phone' });
+      const { data } = await supabaseAdmin
+        .from('profiles')
+        .select('id')
+        .eq('email', email)
+        .throwOnError();
+      expect(data).toEqual([]);
+    }
+  });
+
+  it('registers with a number another account only typed (not verified)', async () => {
+    const holder = await newUser();
+    const phone = newNumber();
+    await supabaseAdmin
+      .from('profiles')
+      .update({ phone: `+${phone}`, phone_verified_at: null })
+      .eq('id', holder.id)
+      .throwOnError();
+    const { email, res } = register(phone);
+    try {
+      expect((await res).status).toBe(201);
+    } finally {
+      await deleteAccountByEmail(email);
+    }
+  });
+
+  it('refuses to change to a number another account verified, and keeps the old one', async () => {
+    const holder = await newUser();
+    const user = await newUser();
+    const phone = newNumber();
+    await verify(holder, phone);
+    const before = (await profileOf(user)).phone;
+    const res = await api()
+      .patch('/api/me')
+      .set(auth(user.token))
+      .send({ phone: phone.slice(2) });
+    expectError(res, 409, 'PHONE_TAKEN');
+    expect((await profileOf(user)).phone).toBe(before);
+    // Its own verified number again is no change, and no refusal.
+    const again = await api()
+      .patch('/api/me')
+      .set(auth(holder.token))
+      .send({ phone: phone.slice(2) });
+    expect(again.status).toBe(200);
+    expect(await profileOf(holder)).toMatchObject({ phone: `+${phone}` });
+    expect((await profileOf(holder)).phone_verified_at).not.toBeNull();
+  });
+});
 
 describe('verify_phone_to_order (part 08)', () => {
   it('does not ask an admin still owed a second factor, who counts as a customer meanwhile', async () => {
