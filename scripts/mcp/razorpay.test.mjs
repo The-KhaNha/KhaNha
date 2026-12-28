@@ -1,9 +1,17 @@
-// scripts/mcp/razorpay.sh with a fake docker and a fake aws (never the real one: it would read staging's secret): it
-// refuses anything but a test key, from server/.env or staging's app secret, and the secret reaches the container by
-// name only, never as an argument (other processes can read arguments).
+// scripts/mcp/razorpay.sh, copied into a scratch repo layout with a fake docker: it refuses anything but a test key,
+// takes both keys from server/.env or else server/.env.staging (never one from each), and the secret reaches the
+// container by name only, never as an argument (other processes can read arguments).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -12,33 +20,30 @@ import { fileURLToPath } from 'node:url';
 const script = fileURLToPath(new URL('./razorpay.sh', import.meta.url));
 const SECRET = 'not-a-real-secret';
 
-// `stagingSecret`: the JSON the fake aws prints for khanha/staging/app; undefined, the read fails (no credentials).
-function run(envFile, stagingSecret) {
+// `staging`: server/.env.staging's contents; undefined, the file does not exist.
+function run(env, staging) {
   const dir = mkdtempSync(join(tmpdir(), 'razorpay-mcp-'));
-  writeFileSync(join(dir, '.env'), envFile);
+  mkdirSync(join(dir, 'scripts/mcp'), { recursive: true });
+  mkdirSync(join(dir, 'server'));
+  copyFileSync(script, join(dir, 'scripts/mcp/razorpay.sh'));
+  writeFileSync(join(dir, 'server/.env'), env);
+  if (staging !== undefined) writeFileSync(join(dir, 'server/.env.staging'), staging);
   writeFileSync(
     join(dir, 'docker'),
     `#!/bin/sh\necho "$@" > "$STATE/args"\necho "$RAZORPAY_KEY_SECRET" > "$STATE/secret"\necho "$RAZORPAY_KEY_ID" > "$STATE/id"\n`,
   );
-  if (stagingSecret !== undefined) writeFileSync(join(dir, 'staging.json'), stagingSecret);
-  writeFileSync(
-    join(dir, 'aws'),
-    `#!/bin/sh\necho "$@" > "$STATE/aws"\n[ -f "$STATE/staging.json" ] || exit 255\ncat "$STATE/staging.json"\n`,
-  );
   chmodSync(join(dir, 'docker'), 0o755);
-  chmodSync(join(dir, 'aws'), 0o755);
-  const result = spawnSync('bash', [script], {
+  const result = spawnSync('bash', [join(dir, 'scripts/mcp/razorpay.sh')], {
     encoding: 'utf8',
-    env: { PATH: `${dir}:${process.env.PATH}`, STATE: dir, RAZORPAY_ENV_FILE: join(dir, '.env') },
+    env: { PATH: `${dir}:${process.env.PATH}`, STATE: dir },
   });
   const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '');
   return {
     status: result.status,
     output: result.stdout + result.stderr,
     args: read('args'),
-    secret: read('secret'),
+    secret: read('secret').trim(),
     id: read('id').trim(),
-    aws: read('aws'),
   };
 }
 
@@ -52,44 +57,28 @@ test('starts the pinned image with a test key, the secret passed by name only', 
     /^run --rm -i -e RAZORPAY_KEY_ID -e RAZORPAY_KEY_SECRET razorpay\/mcp:[0-9a-f]{40}$/m,
   );
   assert.equal(args.includes(SECRET), false);
-  assert.equal(secret.trim(), SECRET);
+  assert.equal(secret, SECRET);
 });
 
-test('refuses a live key, and missing keys, before docker runs', () => {
-  for (const env of [
-    `RAZORPAY_KEY_ID=rzp_live_x\nRAZORPAY_KEY_SECRET=${SECRET}\n`,
-    'RAZORPAY_KEY_ID=rzp_test_x\n',
-  ]) {
-    const { status, args, output } = run(env);
-    assert.notEqual(status, 0);
-    assert.equal(args, '');
-    assert.equal(output.includes(SECRET), false);
-  }
-});
-
-test("with no keys in server/.env, takes both from staging's app secret, never production's", () => {
-  const staging = JSON.stringify({
-    RAZORPAY_KEY_ID: 'rzp_test_staging',
-    RAZORPAY_KEY_SECRET: SECRET,
-  });
+test('with no keys in server/.env, takes both from server/.env.staging, never a mix', () => {
+  const staging = `RAZORPAY_KEY_ID=rzp_test_staging\nRAZORPAY_KEY_SECRET=${SECRET}\n`;
   for (const env of ['', 'RAZORPAY_KEY_ID=rzp_test_local\n']) {
-    const { status, args, secret, id, aws, output } = run(env, staging);
+    const { status, args, secret, id, output } = run(env, staging);
     assert.equal(status, 0, output);
-    assert.match(aws, /--secret-id khanha\/staging\/app /);
-    // Never the .env's id with the secret's key.
     assert.equal(id, 'rzp_test_staging');
-    assert.equal(secret.trim(), SECRET);
+    assert.equal(secret, SECRET);
     assert.equal(args.includes(SECRET), false);
   }
 });
 
-test('refuses a live key in the staging secret, and a failed read, before docker runs', () => {
-  for (const staging of [
-    JSON.stringify({ RAZORPAY_KEY_ID: 'rzp_live_x', RAZORPAY_KEY_SECRET: SECRET }),
-    'not json',
-    undefined,
+test('refuses a live key in either file, and missing keys, before docker runs', () => {
+  for (const [env, staging] of [
+    [`RAZORPAY_KEY_ID=rzp_live_x\nRAZORPAY_KEY_SECRET=${SECRET}\n`, undefined],
+    ['', `RAZORPAY_KEY_ID=rzp_live_x\nRAZORPAY_KEY_SECRET=${SECRET}\n`],
+    ['RAZORPAY_KEY_ID=rzp_test_x\n', undefined],
+    ['', 'RAZORPAY_KEY_SECRET=only-half\n'],
   ]) {
-    const { status, args, output } = run('', staging);
+    const { status, args, output } = run(env, staging);
     assert.notEqual(status, 0);
     assert.equal(args, '');
     assert.equal(output.includes(SECRET), false);

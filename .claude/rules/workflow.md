@@ -71,8 +71,7 @@ decision.
 **Project MCP** (`.mcp.json`): `razorpay`, Razorpay's own MCP server (`razorpay/razorpay-mcp-server`, its Docker image
 pinned to a commit tag) in **test mode only**, through `scripts/mcp/razorpay.sh`: it reads `RAZORPAY_KEY_ID` and
 `RAZORPAY_KEY_SECRET` from `server/.env` (gitignored, never printed, passed to the container by name), or, when that
-has neither, both from staging's app secret `khanha/staging/app` (staging's test keys; needs AWS credentials that can
-read it, and `jq`), refuses any key that is not `rzp_test_`, and needs Docker running. Claude Code asks once before it starts a project server. Use it to
+has neither, both from `server/.env.staging` (staging's test keys, also gitignored; never one key from each), refuses any key that is not `rzp_test_`, and needs Docker running. Claude Code asks once before it starts a project server. Use it to
 read what the adapter did (orders, payments, refunds) or set up test data; never as a source of truth for our state,
 which the database holds. `scripts/mcp/razorpay.test.mjs` (root `pnpm test`) holds the test-key guard and keeps the
 secret off command lines. Razorpay's hosted MCP is not used: it is live mode only.
