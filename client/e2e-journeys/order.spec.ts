@@ -26,6 +26,8 @@ async function advance(
       new RegExp(`/api/stores/[^/]+/orders/${orderId}/(accept|start|ready|collect)$`).test(
         new URL(r.url()).pathname,
       ),
+    // The collect step waits through the pickup-code dialog too, which takes longer than 30 s on slow 4G.
+    { timeout: 90_000 },
   );
   moved.catch(() => {});
   await card.getByTestId('journey-advance-order').first().click();

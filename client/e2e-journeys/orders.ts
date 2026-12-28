@@ -1,6 +1,6 @@
 // The order steps the journeys share: a customer's cart and payment through the screens, the store's moves and cleanup
 // through the API. Every order is found by its own id: the accounts are shared by runs on other shards.
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { payWithRazorpayTestMode } from './razorpay';
 import { STORE_SLUG, notCleaned, sendRetrying, type Api } from './support';
 
@@ -21,6 +21,23 @@ export const readOrder = async (api: Api, orderId: string) =>
 /** What staff type into the board's search to narrow it to this ticket. */
 export const boardSearch = (order: JourneyOrder) =>
   order.pickup?.token ?? String(order.orderNumber);
+
+/**
+ * The menu mounts a category's cards only as it nears the screen (LazyGroup), so a dish further down is not in the page
+ * at all until someone scrolls: scroll until `target` is there, or every category has mounted.
+ */
+async function scrollUntilMounted(page: Page, target: Locator) {
+  // The first categories mount at once: wait for any card, so a menu still loading is not read as one fully mounted.
+  await page
+    .getByTestId(/^journey-add-/)
+    .first()
+    .waitFor();
+  while ((await target.count()) === 0) {
+    if ((await page.locator('[data-lazy-group="waiting"]').count()) === 0) return;
+    await page.evaluate(() => window.scrollBy(0, window.innerHeight));
+    await page.waitForTimeout(200);
+  }
+}
 
 /** The sheet of an item with choices: take the first ones allowed in each required group, then add. */
 async function chooseInSheet(page: Page) {
@@ -53,6 +70,7 @@ export async function orderAndPay(
   await page.goto('/');
   await page.locator(`a[href="/s/${STORE_SLUG}"]`).first().click();
   await page.locator(`a[href="/s/${STORE_SLUG}/menu"]`).first().click();
+  await scrollUntilMounted(page, page.getByTestId(addHook));
   await page.getByTestId(addHook).first().click();
   await chooseInSheet(page);
   await page.locator('a[href="/cart"]').first().click();
