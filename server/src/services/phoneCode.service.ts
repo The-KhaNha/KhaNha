@@ -2,14 +2,9 @@ import type { Logger } from 'pino';
 import { WHATSAPP_TEMPLATE_LANGUAGE } from '../domain/notifications';
 import { whatsAppSender } from '../integrations/whatsapp';
 import type { AuthSmsHookInput } from '../schemas/auth.schema';
+import { assertPhoneFree } from './auth.service';
 import { env } from '../utils/env';
-import {
-  forbidden,
-  IntegrationError,
-  phoneCodeLimit,
-  phoneTaken,
-  whatsappNotAvailable,
-} from '../utils/errors';
+import { forbidden, IntegrationError, phoneCodeLimit, whatsappNotAvailable } from '../utils/errors';
 import { supabaseAdmin } from '../utils/supabase';
 
 /**
@@ -45,16 +40,7 @@ export async function deliverPhoneCode(
   if (!profile || profile.deleted_at) throw forbidden('No such account.');
   if (profile.role === 'ADMIN') throw forbidden('An admin does not verify a phone.');
 
-  const { data: holders } = await supabaseAdmin
-    .from('profiles')
-    .select('id')
-    .eq('phone', `+${sms.phone}`)
-    .neq('id', user.id)
-    .neq('role', 'ADMIN')
-    .not('phone_verified_at', 'is', null)
-    .limit(1)
-    .throwOnError();
-  if (holders.length > 0) throw phoneTaken();
+  await assertPhoneFree(`+${sms.phone}`, user.id);
   if (!env.PHONE_CODE_COUNTRY_CODES.some((code) => sms.phone.startsWith(code)))
     throw forbidden('Codes are not sent to numbers in that country.');
 

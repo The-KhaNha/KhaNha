@@ -567,10 +567,14 @@ database, below.
 - **Admins never verify a phone.** The hook refuses an admin (403) and the trigger writes nothing for one, so an admin
   can share a number with a customer and `PATCH /api/me` still saves an admin's number, unverified.
 - **One person, one phone.** Supabase Auth keeps `auth.users.phone` unique, and the hook answers 409 `PHONE_TAKEN` for a
-  number another non-admin profile has verified. There is no unique index on `profiles.phone`.
+  number another non-admin profile has verified; so do `POST /auth/register` and `PATCH /api/me`
+  (`auth.service.assertPhoneFree`), so nobody signs up with or switches to such a number. A number only typed, not
+  verified, may still be shared. There is no unique index on `profiles.phone`. A verified number is the limit on
+  throwaway accounts (the user, 28 December 2026): there is no per-address limit, since a canteen shares one address.
 - **Phone sign-in is accepted.** A confirmed number may sign in by code (`[auth.sms] enabled`). No account is created by
   phone: `enable_signup` is off and `hook_before_user_created` refuses it. It cannot mark an email verified (above).
-- **Ordering.** With `verify_phone_to_order` on, `requireVerifiedToOrder` asks a non-admin's `customerPhone` to equal
+- **Ordering.** Ordering requires a verified phone (the user, 28 December 2026): `verify_phone_to_order` goes on in each
+  environment once its WhatsApp codes arrive, and stays on. With it on, `requireVerifiedToOrder` asks a non-admin's `customerPhone` to equal
   the profile's verified phone, else 403 `VERIFICATION_REQUIRED` with `details.phone`
   ([API.md](API.md#post-checkout)).
 
