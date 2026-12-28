@@ -12,3 +12,9 @@ variable "region" {
   description = "SES's region: the SMTP endpoint and the bounce MX are regional."
   type        = string
 }
+
+variable "apex_txt" {
+  description = "Other TXT values the apex must carry besides SPF (another provider's proof of ownership)."
+  type        = list(string)
+  default     = []
+}
