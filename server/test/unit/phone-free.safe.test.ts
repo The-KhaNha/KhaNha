@@ -64,6 +64,8 @@ describe('assertPhoneFree', () => {
     await expect(assertPhoneFree(PHONE, 'someone-else')).rejects.toMatchObject({
       code: 'PHONE_TAKEN',
     });
+    // Typed with the international prefix: withCountryCode keeps it as +0091….
+    await expect(assertPhoneFree('+00919812345678')).rejects.toMatchObject({ code: 'PHONE_TAKEN' });
   });
 
   it("lets through an unverified holder, an admin's number and the caller's own", async () => {

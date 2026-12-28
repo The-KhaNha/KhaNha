@@ -656,13 +656,13 @@ describe('one person, one phone: signing up and changing the number', () => {
       .update({ phone: `+${phone}`, phone_verified_at: new Date().toISOString() })
       .eq('id', user.id)
       .throwOnError();
-  const register = (phone: string) => {
+  const register = (phone: string, typed = phone.slice(2)) => {
     const email = `test-${randomUUID()}@example.test`;
     return {
       email,
       res: api()
         .post('/api/auth/register')
-        .send({ name: 'Phone Tester', email, password: 'validpw1', phone: phone.slice(2) }),
+        .send({ name: 'Phone Tester', email, password: 'validpw1', phone: typed }),
     };
   };
 
@@ -670,16 +670,19 @@ describe('one person, one phone: signing up and changing the number', () => {
     const holder = await newUser();
     const phone = newNumber();
     await verify(holder, phone);
-    const { email, res } = register(phone);
-    const answer = await res;
-    expectError(answer, 409, 'PHONE_TAKEN');
-    expect(answer.body.error.details).toEqual({ field: 'phone' });
-    const { data } = await supabaseAdmin
-      .from('profiles')
-      .select('id')
-      .eq('email', email)
-      .throwOnError();
-    expect(data).toEqual([]);
+    // As typed locally, and with the international prefix (00), which is stored as typed (+0091…).
+    for (const typed of [phone.slice(2), `00${phone}`]) {
+      const { email, res } = register(phone, typed);
+      const answer = await res;
+      expectError(answer, 409, 'PHONE_TAKEN');
+      expect(answer.body.error.details).toEqual({ field: 'phone' });
+      const { data } = await supabaseAdmin
+        .from('profiles')
+        .select('id')
+        .eq('email', email)
+        .throwOnError();
+      expect(data).toEqual([]);
+    }
   });
 
   it('registers with a number another account only typed (not verified)', async () => {
@@ -703,12 +706,13 @@ describe('one person, one phone: signing up and changing the number', () => {
     const user = await newUser();
     const phone = newNumber();
     await verify(holder, phone);
+    const before = (await profileOf(user)).phone;
     const res = await api()
       .patch('/api/me')
       .set(auth(user.token))
       .send({ phone: phone.slice(2) });
     expectError(res, 409, 'PHONE_TAKEN');
-    expect((await profileOf(user)).phone).not.toBe(`+${phone}`);
+    expect((await profileOf(user)).phone).toBe(before);
     // Its own verified number again is no change, and no refusal.
     const again = await api()
       .patch('/api/me')

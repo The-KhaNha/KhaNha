@@ -48,10 +48,13 @@ export async function register(input: RegisterInput): Promise<ProfileWithStandin
  * The final say is handle_phone_confirmed's, under its lock; this only refuses early, with words.
  */
 export async function assertPhoneFree(phone: string, exceptUserId?: string): Promise<void> {
+  // A verified number is always stored `+<country code>…` (Supabase Auth confirmed it), so 0091… typed with the
+  // international prefix is compared as +91… (the stored form keeps what was typed: schemas/common.ts withCountryCode).
+  const verifiedForm = phone.replace(/^\+00/, '+');
   let holders = supabaseAdmin
     .from('profiles')
     .select('id')
-    .eq('phone', phone)
+    .eq('phone', verifiedForm)
     .neq('role', 'ADMIN')
     .not('phone_verified_at', 'is', null)
     .limit(1);
