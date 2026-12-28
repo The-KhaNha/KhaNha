@@ -10,6 +10,7 @@ import {
   IntegrationError,
   mfaRequired,
   notFound,
+  phoneTaken,
   validationError,
   type AccountInUseReason,
   unauthorized,
@@ -29,6 +30,7 @@ import { audited } from './team.service';
  * apply, and so the account is usable at once: it is created already confirmed, and no email is sent.
  */
 export async function register(input: RegisterInput): Promise<ProfileWithStanding> {
+  await assertPhoneFree(input.phone);
   const { data, error } = await supabaseAdmin.auth.admin.createUser({
     email: input.email,
     password: input.password,
@@ -37,6 +39,25 @@ export async function register(input: RegisterInput): Promise<ProfileWithStandin
   });
   if (error) throw describeAuthError(error);
   return getProfile(data.user.id);
+}
+
+/**
+ * One person, one phone (the user, 18 and 28 December 2026): a number another account has verified cannot be signed up
+ * with, switched to or sent a code. A verified number is the limit on throwaway accounts (no per-address limit: a
+ * canteen shares one address). An admin's number never counts: admins do not verify one. `phone` is stored form, `+…`.
+ * The final say is handle_phone_confirmed's, under its lock; this only refuses early, with words.
+ */
+export async function assertPhoneFree(phone: string, exceptUserId?: string): Promise<void> {
+  let holders = supabaseAdmin
+    .from('profiles')
+    .select('id')
+    .eq('phone', phone)
+    .neq('role', 'ADMIN')
+    .not('phone_verified_at', 'is', null)
+    .limit(1);
+  if (exceptUserId) holders = holders.neq('id', exceptUserId);
+  const { data } = await holders.throwOnError();
+  if (data.length > 0) throw phoneTaken();
 }
 
 /** The profile with the stores the account works at and the brands it owns, for UserDto. */
@@ -72,6 +93,7 @@ export async function updateMe(
 ): Promise<ProfileWithStanding> {
   // Only a changed number is written, and it is not verified: a linked WhatsApp chat (or P15's code) showed the old
   // one was theirs, not this one. The same number again changes nothing.
+  await assertPhoneFree(phone, id);
   let write = supabaseAdmin
     .from('profiles')
     .update({ phone, phone_verified_at: null })

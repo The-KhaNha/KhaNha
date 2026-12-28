@@ -126,7 +126,9 @@ P15 (account verification) adds three flags, all off: two in `20261221130000_ema
 - `verify_phone_to_order` (server-only): the same two routes answer 403 `VERIFICATION_REQUIRED` with `details.phone`
   until the order's `customerPhone` equals the account's verified phone; an admin is exempt
   ([PERMISSIONS.md](PERMISSIONS.md#phone-verification)). Turn it on only after the platform number's `phone_code`
-  template is approved and the Send SMS hook is set in that environment ([DEPLOYMENT.md](DEPLOYMENT.md#whatsapp)).
+  template is approved and the Send SMS hook is set in that environment ([DEPLOYMENT.md](DEPLOYMENT.md#whatsapp)),
+  and then leave it on: ordering requires a verified phone (the user, 28 December 2026). It stays a flag only so it can
+  wait for the codes to work.
 
 ## Deployment settings
 
