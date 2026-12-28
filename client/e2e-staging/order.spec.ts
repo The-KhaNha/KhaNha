@@ -11,8 +11,9 @@ import { expect, test } from '@playwright/test';
 const email = process.env.SMOKE_EMAIL;
 const password = process.env.SMOKE_PASSWORD;
 // The seeded store by name, never the list's first: staging gains stores people try things on (one whose dishes were all
-// switched off sorted first on 28 December 2026 and failed every deploy's smoke).
-const store = 'campus-cafe';
+// switched off sorted first on 28 December 2026 and failed every deploy's smoke). Not `campus-cafe`: the staging journeys
+// pause that one (store-writes.spec.ts), and a journey killed mid-pause would fail this smoke for up to 15 minutes.
+const store = 'brew-lane-north-gate';
 
 test('a customer places an order on a phone', async ({ page }) => {
   // A skip would let the browser job finish green without placing an order, so a missing secret fails it.

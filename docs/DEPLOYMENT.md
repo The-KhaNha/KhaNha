@@ -564,8 +564,8 @@ approval (P8, "Later: staging on AWS"; D5):
    puts the host back on the recorded release; the migration stays (fix forward). On the very first deploy no release
    is recorded yet, so nothing can be restored: the run fails and the failed candidate stays on the host, to be fixed
    forward by hand.
-3. Its `browser` job checks out on a 360px phone as the seeded customer at the seeded store, `campus-cafe`
-   (`client/playwright.staging.config.ts`, `client/e2e-staging/`): with the fake provider it pays and lands on the placed order; with Razorpay (staging's
+3. Its `browser` job checks out on a 360px phone as the seeded customer at a seeded store the staging journeys never pause,
+   `brew-lane-north-gate` (`client/playwright.staging.config.ts`, `client/e2e-staging/`): with the fake provider it pays and lands on the placed order; with Razorpay (staging's
    provider since 24 December 2026) it stops once Razorpay's test-mode popup is open, so the keys and the CSP are
    proved but not the paid path (the manual test-mode runs and the adapter's contract suite cover that). A failure
    turns the run red without taking staging back: the public smoke already passed.
