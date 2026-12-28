@@ -436,7 +436,7 @@ fails (`client/playwright.journeys.config.ts`, `client/e2e-journeys/`). Not the 
   `JOURNEY_MANAGER_PASSWORD`: accounts made for the journeys on `journeys.khanha.test` (`.test` mail goes nowhere, and
   the seed keeps that domain), the staff and manager at `campus-cafe`. Without its own, the customer is the deploy
   smoke's (`SMOKE_EMAIL`, `SMOKE_PASSWORD`). `JOURNEY_STORE_SLUG` is optional (default `campus-cafe`, where the staff
-  and manager must work). A missing one fails the run. Shards share the accounts, so each spec follows its own order by
+  and manager must work; never the deploy smoke's store, `brew-lane-north-gate`, which a pause would fail). A missing one fails the run. Shards share the accounts, so each spec follows its own order by
   id.
 - **Each run leaves** on staging: paid test orders (collected, some rated), cancelled and rejected ones with their test
   refunds, a declined complaint, notifications, stock movements and audit rows, and, where it made one, a deleted
