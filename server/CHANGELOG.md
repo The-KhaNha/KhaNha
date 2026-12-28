@@ -2,6 +2,10 @@
 
 All notable changes to the API server (`server/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.13.0 — 2026-12-28
+
+- One person, one phone: signing up with, or changing to, a number another account has verified is refused (409 PHONE_TAKEN), as sending it a code already was.
+
 ## 0.12.0 — 2026-12-27
 
 - Pre-orders on the server: checkout for a pickup run with its capacity and late-payment refunds, the cutoff sweep and pickup reminders, the prep list and moving the batch; stores can turn order notes off.
