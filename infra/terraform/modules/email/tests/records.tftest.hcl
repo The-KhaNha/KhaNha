@@ -67,3 +67,13 @@ run "the_apex_carries_spf_and_the_other_proofs" {
     error_message = "The apex has one TXT set: SPF that allows only SES (-all), plus every proof passed in apex_txt."
   }
 }
+
+run "a_second_spf_policy_is_refused" {
+  command = plan
+
+  variables {
+    apex_txt = ["V=SPF1 include:example.com ~all"]
+  }
+
+  expect_failures = [var.apex_txt]
+}

@@ -811,7 +811,7 @@ SES is the domain's only sender, so the apex's SPF allows only SES (`v=spf1 incl
 TXT record set lives in `modules/email`, with Google's site-verification proof passed in as `apex_txt`) and DMARC is
 `p=quarantine` (security scan F14). DMARC sends no reports yet: the domain has no mailbox. Add `rua=mailto:<address>`
 once a report address exists (one whose domain authorises reports for `khanha.in`, such as a DMARC report service),
-and move to `p=reject` after clean reports.
+and move to `p=reject` after clean reports. Rolling this change back: the apex set moved from `envs/production`'s `aws_route53_record.apex_txt` into `module.email` (a `moved` block); a revert must carry the reverse `moved` block, and its plan must show the set updated in place, never destroyed and created (that would drop Google's site-verification proof for a moment).
 
 ## Containers
 
