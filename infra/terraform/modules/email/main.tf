@@ -50,12 +50,22 @@ resource "aws_route53_record" "mail_from_spf" {
   records = ["v=spf1 include:amazonses.com ~all"]
 }
 
-# shortcut: p=none reports nothing and rejects nothing, so mail the domain sends from elsewhere keeps arriving;
-# move to p=quarantine once SES is known to be the domain's only sender.
+# The apex's one TXT record set: SPF, plus any other provider's proof passed in (a name holds one TXT set). SES is the
+# domain's only sender (the user, 28 December 2026), so anything else claiming an @<domain> envelope fails SPF outright.
+resource "aws_route53_record" "apex_txt" {
+  zone_id = var.zone_id
+  name    = var.domain
+  type    = "TXT"
+  ttl     = 3600
+  records = concat(["v=spf1 include:amazonses.com -all"], var.apex_txt)
+}
+
+# Mail claiming to be from <domain> that fails DMARC goes to spam (security scan F14). SES mail passes on its DKIM
+# signature for <domain>. No rua: the domain has no mailbox yet (the user, 29 December 2026); p=reject waits for reports.
 resource "aws_route53_record" "dmarc" {
   zone_id = var.zone_id
   name    = "_dmarc.${var.domain}"
   type    = "TXT"
   ttl     = 1800
-  records = ["v=DMARC1; p=none"]
+  records = ["v=DMARC1; p=quarantine"]
 }
