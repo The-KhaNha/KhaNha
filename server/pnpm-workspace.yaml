@@ -23,9 +23,15 @@ overrides:
   # eslint only. 7.1.2 was diffed against 7.0.6 before it was exempted from minimumReleaseAge below: same three
   # dependencies, no install script, changes confined to argument escaping. Drop both lines once eslint pulls >=7.1.0.
   cross-spawn: ^7.1.2
-  minimatch: ^11.0.10
+  # GHSA (medium, compile-time CPU DoS in mergeRows) in minimatch <11.0.25, reached through eslint and vitest tooling.
+  # 11.0.25 and its new @isaacs/nonrecursive-glob-match@1.1.13 were checked before they were exempted from
+  # minimumReleaseAge below: no install script, SLSA provenance, no new process/network access. Drop the two
+  # exemptions once both are older than minimumReleaseAge.
+  minimatch: ^11.0.25
 minimumReleaseAgeExclude:
   - cross-spawn@7.1.2
+  - minimatch@11.0.25
+  - '@isaacs/nonrecursive-glob-match@1.1.13'
   - '@supabase/cli-darwin-arm64@3.1.0'
   - '@supabase/cli-darwin-x64@3.1.0'
   - '@supabase/cli-linux-arm64-musl@3.1.0'

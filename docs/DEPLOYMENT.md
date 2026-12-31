@@ -724,7 +724,7 @@ P15 part 05. Once per hosted project (staging and production), by the user:
    Branding: home page `https://khanha.in`, privacy `https://khanha.in/legal/privacy`, terms
    `https://khanha.in/legal/terms`, authorized domains `khanha.in` and each project's `<ref>.supabase.co` (bare
    `supabase.co` is refused: it is a public suffix). Until the brand is verified (Verification Center; it needs
-   khanha.in proved in Search Console, the apex TXT record `aws_route53_record.apex_txt` in `envs/production`),
+   khanha.in proved in Search Console, the apex TXT record set in `modules/email`, `apex_txt` in `envs/production`),
    Google's page names `<ref>.supabase.co` instead of KhaNha; sign-in works either way. No logo until then: it adds
    a heavier review.
 3. **Clients** → create a **Web application** client. Authorized redirect URI:
@@ -807,8 +807,11 @@ otp_expiry`): code checks are limited per address, not per account, so an hour-l
 6. Check: "Forgot password?" on the site (P15 PR 02) delivers to an inbox, not to spam, and the mail's headers say
    `dkim=pass`, `spf=pass` and `dmarc=pass`.
 
-DMARC starts at `p=none` (`modules/email`): once SES is known to be the domain's only sender, move it to
-`p=quarantine`.
+SES is the domain's only sender, so the apex's SPF allows only SES (`v=spf1 include:amazonses.com -all`; the apex's
+TXT record set lives in `modules/email`, with Google's site-verification proof passed in as `apex_txt`) and DMARC is
+`p=quarantine` (security scan F14). DMARC sends no reports yet: the domain has no mailbox. Add `rua=mailto:<address>`
+once a report address exists (one whose domain authorises reports for `khanha.in`, such as a DMARC report service),
+and move to `p=reject` after clean reports. Rolling this change back: the apex set moved from `envs/production`'s `aws_route53_record.apex_txt` into `module.email` (a `moved` block); a revert must carry the reverse `moved` block, and its plan must show the set updated in place, never destroyed and created (that would drop Google's site-verification proof for a moment).
 
 ## Containers
 

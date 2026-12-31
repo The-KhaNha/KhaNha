@@ -131,14 +131,13 @@ module "email" {
   domain  = local.domain
   zone_id = module.cdn.zone_id
   region  = var.region
+  # The apex's TXT record set lives in the module, beside its SPF. Google Search Console's proof that khanha.in is
+  # ours, which Google's brand verification of the sign-in consent screen needs; a later provider's proof joins it.
+  apex_txt = ["google-site-verification=wLHOF_Ag_XheOerqY8jtGaI6lcI-xb4q_xTHVU8IeXI"]
 }
 
-# Google Search Console's proof that khanha.in is ours, which Google's brand verification of the sign-in consent
-# screen needs. The apex's only TXT record set: a later apex TXT (another provider's proof) joins this list.
-resource "aws_route53_record" "apex_txt" {
-  zone_id = module.cdn.zone_id
-  name    = local.domain
-  type    = "TXT"
-  ttl     = 3600
-  records = ["google-site-verification=wLHOF_Ag_XheOerqY8jtGaI6lcI-xb4q_xTHVU8IeXI"]
+# The same record set, now owned by the module: moved, never destroyed and recreated.
+moved {
+  from = aws_route53_record.apex_txt
+  to   = module.email.aws_route53_record.apex_txt
 }

@@ -2,6 +2,10 @@
 
 All notable changes to the API server (`server/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.13.1 — 2026-12-31
+
+- Dependency updates: minimatch 11.0.25 for a moderate denial-of-service advisory, the alpine 3.25 server image, and the current minor and patch releases of the client and server libraries
+
 ## 0.13.0 — 2026-12-28
 
 - One person, one phone: signing up with, or changing to, a number another account has verified is refused (409 PHONE_TAKEN), as sending it a code already was.
