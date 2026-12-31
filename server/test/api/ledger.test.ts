@@ -2,7 +2,7 @@
 // never change, and ledger_integrity() finds what must never happen. Destructive (local only): it posts money and
 // reaches past the API with localExec.
 import { randomUUID } from 'node:crypto';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Enums } from '../../src/types/database';
 import { supabaseAdmin } from '../../src/utils/supabase';

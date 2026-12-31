@@ -3418,8 +3418,8 @@ export type Database = {
         Row: {
           account_id: string;
           balance_paise: number | null;
-          credit_paise: number | null;
-          debit_paise: number | null;
+          credit_paise: number;
+          debit_paise: number;
           store_id: string | null;
           type: Database['public']['Enums']['ledger_account_type'];
         };

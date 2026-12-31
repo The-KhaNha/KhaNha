@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { priceLine, type PricingGroup } from '../../src/domain/pricing';
 import { MODIFIER_CASES } from '../setup/modifierCases';
