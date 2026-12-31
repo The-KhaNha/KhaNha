@@ -2,6 +2,10 @@
 
 All notable changes to the client (`client/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.11.1 — 2026-12-31
+
+- Dependency updates: minimatch 11.0.25 for a moderate denial-of-service advisory, the alpine 3.25 server image, and the current minor and patch releases of the client and server libraries
+
 ## 0.11.0 — 2026-12-27
 
 - Pre-orders on the server: checkout for a pickup run with its capacity and late-payment refunds, the cutoff sweep and pickup reminders, the prep list and moving the batch; stores can turn order notes off.
