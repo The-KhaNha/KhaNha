@@ -104,3 +104,18 @@ describe('useBackToClose', () => {
     }
   });
 });
+
+// Real jsdom history here (no mocked back()): its popstate lands three setImmediate hops after the call.
+describe('a sheet still open when a test ends', () => {
+  let under: unknown;
+
+  it('is open at the end of this test, so cleanup takes its entry back with history.back()', () => {
+    under = window.history.state;
+    renderHook(() => useBackToClose(true, vi.fn()));
+    expect(window.history.state).not.toEqual(under);
+  });
+
+  it('has that pop landed before the next test starts (src/test/setup.ts), or it would swallow this test’s Back', () => {
+    expect(window.history.state).toEqual(under);
+  });
+});
