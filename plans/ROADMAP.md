@@ -252,8 +252,9 @@ for a later phase, in its section below.
 | P7-B   | **Done** (26 December 2026): every PR merged (#290–#367); PR 03b dropped (`profiles.phone` stays nullable, [P7-B.2](#p7-b2-required-phone-number)); all five flags on; closed with the gate, a security scan and `/break`                                                       | deleted                                                        |
 | P8     | Every PR merged; one closing check is open (the first month's bill)                                                                                                                                                                                                             | deleted                                                        |
 | P9     | Not started as a phase; account deletion (#318) and the legal and policy pages (#304, #315) are in                                                                                                                                                                              | none yet                                                       |
-| P10–12 | Not started                                                                                                                                                                                                                                                                     | none yet                                                       |
-| P13    | Pass 1: the inventory is written (27 December 2026); the review with the user is next                                                                                                                                                                                           | [P13_STATE_MACHINES.md](P13_STATE_MACHINES.md)                 |
+| P10–11 | Not started                                                                                                                                                                                                                                                                     | none yet                                                       |
+| P12    | Planned (31 December 2026), not started; what it needs from P2 and P7 is merged                                                                                                                                                                                                 | [P12_DISCOVERY.md](P12_DISCOVERY.md)                           |
+| P13    | Pass 1: the search is done and the plan is written (31 December 2026); the review with the user is next                                                                                                                                                                         | [P13_STATE_MACHINES.md](P13_STATE_MACHINES.md)                 |
 | P14    | The staff board and `/manage` are in Hindi (#260, #271, ADR-012); the customer app and `/admin` are English                                                                                                                                                                     | none yet                                                       |
 | P15    | Every part merged (#310, #320, #335) and released. Rollout: SES done (the user, 25 December 2026) and Google sign-in working; WhatsApp phone codes not set up ([DEPLOYMENT.md "WhatsApp"](../docs/DEPLOYMENT.md#whatsapp), steps 1, 4 and 6); both verification flags still off | deleted                                                        |
 
@@ -5375,6 +5376,13 @@ and their own "My restaurants" list that they add to and remove from. **Items:**
 list on `/`), P7.5 (ratings) and P7.1 (popularity); search and favourites can start right after P2. **Size:** M.
 **Flag:** `discovery`.
 
+> **How it is built:** [P12_DISCOVERY.md](P12_DISCOVERY.md), six PRs straight into `dev` (planned 31 December 2026;
+> the user has not reviewed it, and nothing is built). The plan adds the fields search and ranking need to the one
+> public store list in a single PR, keeps tags to a fixed list, holds the three weights as percentages, and draws My
+> restaurants as a section of the same cards. The full list is the plan's
+> [Where P12 differs from the roadmap](P12_DISCOVERY.md#where-p12-differs-from-the-roadmap). Where the plan and this
+> section disagree, the plan is newer.
+
 ### Design (HLD)
 
 - **Rank on the device, from public data.** The store list stays one public, cached, persisted read (P2.6). Search,
@@ -5455,15 +5463,18 @@ create table public.favourite_stores (
 
 ## P13 — State machine audit
 
-> Pass 1's plan is [P13_STATE_MACHINES.md](P13_STATE_MACHINES.md). Each pass starts with the search and gets its own
-> plan file.
+> **How it is built:** [P13_STATE_MACHINES.md](P13_STATE_MACHINES.md) is pass 1's plan (31 December 2026): the
+> inventory of every lifecycle in `dev`, what is wrong today, the one pattern every conversion follows, twenty PRs
+> straight into `dev`, and the questions for the review. The user has not reviewed it. Pass 2 is outlined at the
+> end of the same file and is planned when it starts.
 
 **Goal:** every lifecycle in the codebase is one explicit state machine, or it is gone. **Depends on:** P8 for the
-first pass, the last phase for the second. **Size:** set once the first inventory exists.
+first pass, the last phase for the second. **Size:** L for pass 1 (the plan's build order); pass 2 should be small.
 
 **It runs twice:**
 
-_Pass 1 started 27 December 2026: the inventory, its defects and the proposed PRs are in [P13_STATE_MACHINES.md](P13_STATE_MACHINES.md); the review with the user is next._
+_Pass 1: the search (step 1) was done on 31 December 2026; the review with the user (step 2) is next, and nothing is
+converted yet._
 
 - **Pass 1, when the last P8 PR merges:** everything in `dev` at that point.
 - **Pass 2, after the last phase to ship** (P12 in this file's order; a phase added later moves this pass behind
