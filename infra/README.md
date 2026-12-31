@@ -17,8 +17,8 @@ terraform/
     compute/          the host (t4g.micro, standard credits), its first boot, the deploy document
     media/            the media bucket: private, versioned, CORS for the upload form, lifecycle rules
     cdn/              CloudFront (VPC origin to the host, the bucket at /media/*), the zone (or an existing one), the certificate
-    observability/    log groups, metric filters, 9 alarms, the dashboard, saved log queries
-    email/            SES for khanha.in (production's root only): DKIM, MAIL FROM and DMARC records; Supabase Auth's mailer
+    observability/    log groups, metric filters, 10 alarms, the dashboard, saved log queries
+    email/            SES for khanha.in (production's root only): DKIM, MAIL FROM, the apex's TXT set (SPF) and DMARC records; Supabase Auth's mailer
 host/                 what the deploy document writes to the host and runs
   compose.prod.yml    web, api, worker, reconciler from ECR, with memory limits (scripts/ci/compose-parity.test.mjs)
   render-env.sh       parameters and the secret -> env files on tmpfs, root only
@@ -143,13 +143,13 @@ disagree. `gh api repos/The-KhaNha/KhaNha/actions/oidc/customization/sub` shows 
 
 In GitHub → Settings → **Environments**, create:
 
-| Environment        | Protection                                                                                                                   | Variable `AWS_ROLE_ARN`                     |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `infra-plan`       | none (it plans pull requests; its role is read-only)                                                                         | `terraform output` → `role_arns.infra-plan` |
-| `production-infra` | required reviewer: you; deployment branches: `main` only                                                                     | `role_arns.production-infra`                |
-| `production`       | required reviewer: you; deployment branches and tags: `main`, `client-v*`, `server-v*` (used from PR 07 on)                  | `role_arns.production`                      |
-| `staging-infra`    | no reviewer (staging applies on every merge into `dev`, the user, 23 December 2026); deployment branches: `dev` only         | `role_arns.staging-infra`                   |
-| `staging`          | none (it deploys every green `dev` push that changes what staging runs, deploy-staging.yml); deployment branches: `dev` only | `role_arns.staging`                         |
+| Environment        | Protection                                                                                                                                       | Variable `AWS_ROLE_ARN`                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| `infra-plan`       | none (it plans pull requests; its role is read-only)                                                                                             | `terraform output` → `role_arns.infra-plan` |
+| `production-infra` | required reviewer: you; deployment branches: `main` only                                                                                         | `role_arns.production-infra`                |
+| `production`       | required reviewer: you; deployment branches and tags: `main`, `client-v*`, `server-v*` (used from PR 07 on)                                      | `role_arns.production`                      |
+| `staging-infra`    | required reviewer: you (its role is admin on the account production shares; security scan F1, 27 December 2026); deployment branches: `dev` only | `role_arns.staging-infra`                   |
+| `staging`          | none (it deploys every green `dev` push that changes what staging runs, deploy-staging.yml); deployment branches: `dev` only                     | `role_arns.staging`                         |
 
 Then the repository variables (Settings → Secrets and variables → Actions → **Variables**), or with `gh`:
 
@@ -186,9 +186,12 @@ Run workflow with its tag.
    `ci.yml`'s `infra` job also checks `terraform fmt` and `validate` for every root, without AWS. Only pull requests
    from branches of this repository are planned. A fork's pull request skips the plan, because its code would run with
    the account's read access; a maintainer re-opens it from a branch here to see a plan.
-2. It merges into `dev`, and `infra.yml`'s **apply-staging** job applies it at once (the `staging-infra` Environment
-   limits it to `dev` and asks no one); its plan is in that run's summary. `deploy-staging.yml` waits for that apply
-   before it touches the host, so a release that needs what it makes (a log group) never starts first. Staging is where
+2. It merges into `dev`, and `infra.yml`'s **apply-staging** job waits for you (the `staging-infra` Environment, limited
+   to `dev`); read the staging plan in the run's summary, then approve. The approval matters: the staging apply role
+   holds `AdministratorAccess` on the one AWS account that production shares, so a change merged into `dev` could
+   otherwise reach production's resources unreviewed (security scan F1, 27 December 2026; scoping that role is
+   `plans/TODO.md`). `deploy-staging.yml` waits up to 4 hours for that apply before it touches the host, so a release
+   that needs what it makes (a log group) never starts first. Staging is where
    a change is applied first (ADR-007 as amended). When a release reaches `main` (production), `infra.yml` plans again, then its **apply** job waits for
    you (the `production-infra` Environment). Read the production plan in the summary, then approve.
 3. A second run on an unchanged tree plans "No changes".
@@ -273,8 +276,9 @@ swept) after a day; the API's presigned form adds the tag.
 staging's names: its own VPC, host, bucket and distribution, the repositories `khanha/staging/web` and
 `khanha/staging/server`, Parameter Store's `/khanha/staging/*` and the secret `khanha/staging/app`. Its hosts are
 `staging.khanha.in`, `staff.staging.khanha.in` and `admin.staging.khanha.in`, in production's zone (no new zone, no
-registrar change). It keeps logs for 14 days and has no alarms: CloudWatch's free 10 alarms and 10 custom metrics are
-production's 9 and 8, plus staging's host timer's 2. Staging's deploy role reaches staging's repositories, document,
+registrar change). It keeps logs for 14 days and has no alarms: CloudWatch's free 10 alarms are all production's, and
+of the 10 free custom metrics production uses 9 and staging's host timer 2, so the 11th is billed (about $0.30 a month,
+accepted for the reconciliation alarm). Staging's deploy role reaches staging's repositories, document,
 hosts (tag `env = staging`) and release parameter only (`bootstrap/tests`), and production's role likewise only
 production's.
 

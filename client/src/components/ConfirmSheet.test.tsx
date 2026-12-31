@@ -157,14 +157,14 @@ describe('ConfirmSheet typed confirmation (confirmWord, reasonMax)', () => {
     };
   }
 
-  it('waits for the exact word and a reason, then hands over the reason trimmed', () => {
+  it('waits for the word (any case, blanks around it, as the server takes it) and a reason, then hands over the reason trimmed', () => {
     const { onConfirm, confirm, word, reason } = renderTyped();
     expect(confirm).toBeDisabled();
     fireEvent.change(reason, { target: { value: '  Health  ' } });
     expect(confirm).toBeDisabled();
-    fireEvent.change(word, { target: { value: 'North-Cafe' } });
+    fireEvent.change(word, { target: { value: 'north-caf' } });
     expect(confirm).toBeDisabled();
-    fireEvent.change(word, { target: { value: 'north-cafe' } });
+    fireEvent.change(word, { target: { value: ' North-Cafe ' } });
     expect(confirm).toBeEnabled();
     fireEvent.click(confirm);
     expect(onConfirm).toHaveBeenCalledWith('Health');

@@ -556,7 +556,7 @@ approval (P8, "Later: staging on AWS"; D5):
    CI), the run ends there: no build, no deploy, no approval prompt. An unknown commit counts as changed, and a
    manual run (Actions → deploy-staging → Run workflow) always deploys. Otherwise it waits for that push's `ci-ok`.
 2. Its `deploy` job (the `staging` Environment, one at a time, never cancelled) reads the **head of `dev`** and
-   stops unless that commit's `ci-ok` is green and staging does not already run it (`/khanha/staging/release`).
+   stops unless that commit's `ci-ok` is green, no dev infra run is unfinished (an apply waiting for your approval: that commit's own run deploys it once applied), and staging does not already run it (`/khanha/staging/release`).
    It then builds and pushes `dev-<sha7>` to `khanha/staging/web` and `khanha/staging/server` (a retry reuses an
    image already there), migrates the staging database with `scripts/ci/deploy-migrate.sh`, deploys with
    `scripts/ci/deploy-host.sh` (`DEPLOY_ENV=staging`, `DEPLOY_DOCUMENT=khanha-staging-deploy`), runs
@@ -564,8 +564,8 @@ approval (P8, "Later: staging on AWS"; D5):
    puts the host back on the recorded release; the migration stays (fix forward). On the very first deploy no release
    is recorded yet, so nothing can be restored: the run fails and the failed candidate stays on the host, to be fixed
    forward by hand.
-3. Its `browser` job checks out on a 360px phone as the seeded customer (`client/playwright.staging.config.ts`,
-   `client/e2e-staging/`): with the fake provider it pays and lands on the placed order; with Razorpay (staging's
+3. Its `browser` job checks out on a 360px phone as the seeded customer at a seeded store the staging journeys never pause,
+   `brew-lane-north-gate` (`client/playwright.staging.config.ts`, `client/e2e-staging/`): with the fake provider it pays and lands on the placed order; with Razorpay (staging's
    provider since 24 December 2026) it stops once Razorpay's test-mode popup is open, so the keys and the CSP are
    proved but not the paid path (the manual test-mode runs and the adapter's contract suite cover that). A failure
    turns the run red without taking staging back: the public smoke already passed.
@@ -676,7 +676,7 @@ rehearses (`scripts/ci/workflows.test.mjs`), and it needs a recorded release to 
 ### Alarms and the dashboard
 
 `infra/terraform/modules/observability` (P8 PR 08), inside CloudWatch's free allowances (10 alarms, 10 custom
-metrics, 3 dashboards, 5 GB of logs a month): 9 alarms, 8 custom metrics in `KhaNha/production`, the dashboard
+metrics, 3 dashboards, 5 GB of logs a month): all 10 alarms, 9 custom metrics in `KhaNha/production`, the dashboard
 `khanha-production`, and the log groups and saved queries in [LOGGING.md](LOGGING.md#shipping-and-the-metrics-line).
 Each alarm emails the `khanha-alerts` topic when it fires and again when it recovers. The bootstrap creates that topic
 in ap-south-1 and in us-east-1 (CloudFront's and ACM's metrics live there), so the address stays in the user's
@@ -691,17 +691,18 @@ P8 drill (14 December 2026): the API stopped about 01:18 IST, ALARM at 01:29, OK
 after `docker start`. Its ALARM email reached nobody, because both topics had lost their unconfirmed subscriptions
 ([infra/README.md "Alarms"](../infra/README.md#alarms)); the recovery, after re-subscribing, did.
 
-| Alarm                  | Fires when                                                                      | Source                                            | First look                                                            |
-| ---------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------- |
-| `…-cloudfront-5xx`     | more than 5% of CloudFront's responses are 5xx over 5 minutes                   | CloudFront (us-east-1): sees the host or API down | the host status alarm; `docker compose ps` in a Session Manager shell |
-| `…-api-5xx-rate`       | more than 2% of API requests answer 5xx over 5 minutes                          | the API's "Process metrics" line                  | the `errors-by-code` query                                            |
-| `…-api-p95`            | the API's p95 is above 1 s for 10 minutes                                       | the API's "Process metrics" line                  | the CPU credit balance; Supabase's status; the `slowest-routes` query |
-| `…-dead-letter`        | a job is dead-lettered                                                          | the worker's "Job dead-lettered" line             | the `dead-letters` query, then [JOBS.md](JOBS.md#runbook)             |
-| `…-queue-age`          | a queued message is older than 5 minutes, or the worker has not reported for 10 | the worker's "Process metrics" line               | the worker container; [JOBS.md](JOBS.md#runbook)                      |
-| `…-host-status`        | the host fails its status check for 2 minutes                                   | EC2                                               | auto-recovery acts on a failed system check; else replace the host    |
-| `…-host-memory`        | the host's used memory is above 85% for 10 minutes                              | `infra/host/host-metrics.sh`, every 5 minutes     | `rssMb` in each process's "Process metrics" line; `docker stats`      |
-| `…-cpu-credits`        | fewer than 30 CPU credits are left for 15 minutes                               | EC2                                               | standard credits throttle at 0: find the busy process, or `t4g.small` |
-| `…-certificate-expiry` | the domain's certificate expires within 21 days                                 | ACM (us-east-1)                                   | ACM's renewal status and the validation records in the zone           |
+| Alarm                        | Fires when                                                                      | Source                                            | First look                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------- |
+| `…-cloudfront-5xx`           | more than 5% of CloudFront's responses are 5xx over 5 minutes                   | CloudFront (us-east-1): sees the host or API down | the host status alarm; `docker compose ps` in a Session Manager shell |
+| `…-api-5xx-rate`             | more than 2% of API requests answer 5xx over 5 minutes                          | the API's "Process metrics" line                  | the `errors-by-code` query                                            |
+| `…-api-p95`                  | the API's p95 is above 1 s for 10 minutes                                       | the API's "Process metrics" line                  | the CPU credit balance; Supabase's status; the `slowest-routes` query |
+| `…-dead-letter`              | a job is dead-lettered                                                          | the worker's "Job dead-lettered" line             | the `dead-letters` query, then [JOBS.md](JOBS.md#runbook)             |
+| `…-reconciliation-exception` | the nightly reconciliation records an exception                                 | the reconciler's "Reconciliation exception" line  | `/admin` exceptions, then [PAYMENTS.md](PAYMENTS.md) "Runbook"        |
+| `…-queue-age`                | a queued message is older than 5 minutes, or the worker has not reported for 10 | the worker's "Process metrics" line               | the worker container; [JOBS.md](JOBS.md#runbook)                      |
+| `…-host-status`              | the host fails its status check for 2 minutes                                   | EC2                                               | auto-recovery acts on a failed system check; else replace the host    |
+| `…-host-memory`              | the host's used memory is above 85% for 10 minutes                              | `infra/host/host-metrics.sh`, every 5 minutes     | `rssMb` in each process's "Process metrics" line; `docker stats`      |
+| `…-cpu-credits`              | fewer than 30 CPU credits are left for 15 minutes                               | EC2                                               | standard credits throttle at 0: find the busy process, or `t4g.small` |
+| `…-certificate-expiry`       | the domain's certificate expires within 21 days                                 | ACM (us-east-1)                                   | ACM's renewal status and the validation records in the zone           |
 
 **Targets** (what the roadmap calls SLOs, measured by the alarms above): fewer than 2% of API requests answer 5xx,
 and the API's p95 stays under 1 s, each over any 5-minute window. They are targets for a dark, single-host
@@ -723,7 +724,7 @@ P15 part 05. Once per hosted project (staging and production), by the user:
    Branding: home page `https://khanha.in`, privacy `https://khanha.in/legal/privacy`, terms
    `https://khanha.in/legal/terms`, authorized domains `khanha.in` and each project's `<ref>.supabase.co` (bare
    `supabase.co` is refused: it is a public suffix). Until the brand is verified (Verification Center; it needs
-   khanha.in proved in Search Console, the apex TXT record `aws_route53_record.apex_txt` in `envs/production`),
+   khanha.in proved in Search Console, the apex TXT record set in `modules/email`, `apex_txt` in `envs/production`),
    Google's page names `<ref>.supabase.co` instead of KhaNha; sign-in works either way. No logo until then: it adds
    a heavier review.
 3. **Clients** → create a **Web application** client. Authorized redirect URI:
@@ -806,8 +807,11 @@ otp_expiry`): code checks are limited per address, not per account, so an hour-l
 6. Check: "Forgot password?" on the site (P15 PR 02) delivers to an inbox, not to spam, and the mail's headers say
    `dkim=pass`, `spf=pass` and `dmarc=pass`.
 
-DMARC starts at `p=none` (`modules/email`): once SES is known to be the domain's only sender, move it to
-`p=quarantine`.
+SES is the domain's only sender, so the apex's SPF allows only SES (`v=spf1 include:amazonses.com -all`; the apex's
+TXT record set lives in `modules/email`, with Google's site-verification proof passed in as `apex_txt`) and DMARC is
+`p=quarantine` (security scan F14). DMARC sends no reports yet: the domain has no mailbox. Add `rua=mailto:<address>`
+once a report address exists (one whose domain authorises reports for `khanha.in`, such as a DMARC report service),
+and move to `p=reject` after clean reports. Rolling this change back: the apex set moved from `envs/production`'s `aws_route53_record.apex_txt` into `module.email` (a `moved` block); a revert must carry the reverse `moved` block, and its plan must show the set updated in place, never destroyed and created (that would drop Google's site-verification proof for a moment).
 
 ## Containers
 
@@ -885,12 +889,12 @@ user step in the dashboard).
 
 ### Web image headers
 
-| Path                      | `Cache-Control`                            | Why                                                                                                                         |
-| ------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `/assets/*`               | `public, max-age=31536000, immutable`      | Vite hashes these names; a changed file is a new URL                                                                        |
-| `/index.html`, SPA routes | `no-cache`                                 | a deploy or a config change must reach a returning visitor at once                                                          |
-| `/boot.js`                | `max-age=0, stale-while-revalidate=604800` | the copy a returning phone has runs at once, the new one is fetched for the next visit: no round trip before the app starts |
-| `/api/*`                  | the API's own `no-cache`                   | stock, menu and orders are always revalidated ([API.md](API.md#caching))                                                    |
+| Path                      | `Cache-Control`                            | Why                                                                                                                                                                                               |
+| ------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/assets/*`               | `public, max-age=31536000, immutable`      | Vite hashes these names; a changed file is a new URL. On success only: a 404 carries no header, so CloudFront keeps a missing chunk for its default error caching (10 s), never a year (scan F10) |
+| `/index.html`, SPA routes | `no-cache`                                 | a deploy or a config change must reach a returning visitor at once                                                                                                                                |
+| `/boot.js`                | `max-age=0, stale-while-revalidate=604800` | the copy a returning phone has runs at once, the new one is fetched for the next visit: no round trip before the app starts                                                                       |
+| `/api/*`                  | the API's own `no-cache`                   | stock, menu and orders are always revalidated ([API.md](API.md#caching))                                                                                                                          |
 
 Every location also sends `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy:
 strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self)`, `Strict-Transport-Security: max-age=86400`
@@ -967,7 +971,7 @@ as 503 rather than "not uploaded yet".
 **Private photos** (a complaint's, P7-B PR 07b) share the bucket under `private/`. CloudFront's bucket policy reads `stores/*` only,
 its function answers 404 for `/media/private/`, and nginx and the API's local route mount `/media/stores/` only; the API reads the
 bytes with its own role and hands them out after its own check. **Order:** the infrastructure comes first, or a private photo could be fetched by someone who knows its key (two random
-ids). On production, run `infra.yml` before the release that carries PR 07b. On staging both run by themselves on the merge, and
+ids). On production, run `infra.yml` before the release that carries PR 07b. On staging both run on the merge (the infra apply once you approve it in `staging-infra`), and
 the deploy waits for **apply-staging**. The check:
 a menu photo still loads, and `https://<host>/media/<a private photo's full key>` is 404. A deleted private photo's old version expires
 after a day (the others' after 30); that is when S3 may remove it, not a deadline.

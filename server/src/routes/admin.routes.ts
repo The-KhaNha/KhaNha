@@ -11,6 +11,7 @@ import { env } from '../utils/env';
 import { notFound } from '../utils/errors';
 import {
   adminStoreListQuerySchema,
+  archiveBrandSchema,
   auditQuerySchema,
   createBrandInviteSchema,
   createBrandSchema,
@@ -133,6 +134,13 @@ adminRouter.post(
   admin.createOwnerInvite,
 );
 adminRouter.delete('/brands/:brandId/invites/:inviteId', writeLimiter, admin.revokeOwnerInvite);
+// A chain with no owner, once its branches are archived (an owned chain is its owner's to delete).
+adminRouter.post(
+  '/brands/:brandId/archive',
+  writeLimiter,
+  validate(archiveBrandSchema),
+  admin.archiveBrand,
+);
 
 // Test tooling for staging (and local): put any account on any store's team with no invite, an admin included. In
 // production the routes do not exist, so the 404 says nothing about them.

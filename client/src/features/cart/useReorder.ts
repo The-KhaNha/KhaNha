@@ -36,13 +36,17 @@ export function useReorder() {
 
   const [asking, setAsking] = useState<Order | null>(null);
 
-  /** `replace`: the customer chose to replace the cart; it is emptied only once the new menu is in hand. */
+  /**
+   * `replace`: the customer chose to replace the cart; it is emptied only once the new menu is in hand, and kept when
+   * none of the order's items can be added.
+   */
   async function run(order: Order, replace = false) {
     setReorderingId(order.id);
     let notice: string[];
     try {
       const menu = await fetchStoreMenu(order.store.slug);
-      if (replace) useCartStore.getState().clear();
+      const kept = useCartStore.getState();
+      if (replace) kept.clear();
       notice = addItemsToCart(
         order.store,
         order.items,
@@ -50,6 +54,8 @@ export function useReorder() {
         menu.rules,
         menu.modifierGroups,
       );
+      // Nothing of the order could be added (all sold out or gone): the other store's cart is not lost for it.
+      if (replace && useCartStore.getState().lines.length === 0) useCartStore.setState(kept);
     } catch {
       notice = ["We couldn't load the menu, so nothing was added. Please try again."];
     }

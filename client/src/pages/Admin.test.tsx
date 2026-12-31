@@ -72,6 +72,7 @@ const saved: SiteSettings = {
   orderWindowHorizonWeeks: 4,
   pickupReminderMinutes: 30,
   whatsappMonthlyTemplateCap: 0,
+  maxPendingCheckouts: 5,
   maxActiveAnnouncements: 3,
   maxBannerSlides: 5,
   newItemDays: 7,

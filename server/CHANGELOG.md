@@ -2,6 +2,36 @@
 
 All notable changes to the API server (`server/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.13.0 — 2026-12-28
+
+- One person, one phone: signing up with, or changing to, a number another account has verified is refused (409 PHONE_TAKEN), as sending it a code already was.
+
+## 0.12.0 — 2026-12-27
+
+- Pre-orders on the server: checkout for a pickup run with its capacity and late-payment refunds, the cutoff sweep and pickup reminders, the prep list and moving the batch; stores can turn order notes off.
+- Pre-orders go live: a customer cancels a pre-order free until its cutoff (or the pickup a move gave it); skipping a run cancels and refunds its orders, moving one moves them and tells each customer.
+- WhatsApp "Review and pay" carries the chat's cart to the website: a one-time link opens it ready to pay, and the order page can link the chat in one tap when the account's proved phone is the chat's number.
+- Your usuals: a customer's most-ordered items at a store, first on its menu (behind the usuals flag).
+- Bulk menu import: POST /stores/:storeId/menu-items/import creates up to 100 items in one write.
+- Ratings: POST /orders/:id/review writes a customer's review of a collected order (behind the reviews flag); the rating window is a site setting
+- Checkout links to the refund and cancellation rules; the staff header's mark goes back to the store list and Manage links to the store's customer page; clearer refusal of Cashfree in production
+- Analytics rollups: each cafe's days, items and hours are rebuilt from its orders, refunds and reviews
+- Stores can record what dishes and add-ons cost and what they spend
+- Reviews can be read: a café's stars on the store list, store page and menu, a dish's share of thumbs up, the published reviews list, a café's report of a review, an admin's decision on it, and a reminder to rate an order half an hour after pickup
+- Admins can suspend, restore or archive a store with a reason, and open a read-only support view of its menu and board
+- Closing P7-B fixes: handoff keeps a pre-order cart, register focuses the first invalid field, a broken store photo is hidden, the prep list groups its notes; a pre-order's cancel line names the day, a malformed WhatsApp cart link offers no Retry, and at large text the item photo scrolls out of the way of the pickup choices
+- Pre-orders: changing only a run's cutoff no longer gives a free cancel; an abandoned checkout no longer keeps a run at its old times; the Manage order count shows only orders to cook
+- Admins can edit a feature switch's rules: cafés, account types and a percentage, limited to what each switch can honour
+- Journey test hooks on the order, board and manage flows; the seed keeps the staging journeys' own accounts
+- Manage: a Costs tab for dish and add-on costs and the café's expenses
+- Analytics read API: summary, dishes, hours, payouts, brand summary and a CSV export
+- Rate a collected order; stars on store cards, liked share on dishes, the store's review list; an order's review carries the whole review, so a change starts from what was sent
+- Reviews in Manage (report with a reason, filter by rating) and flagged reviews in the admin console; the managed review lists take a rating filter and name the café
+- Owners delete a branch and archive a chain; admins archive ownerless chains
+- A reclaimed account's old session writes no phone number, even when the reclaim lands mid-request
+- A Send SMS hook call delivered again sends and counts no second code, and a refused code says to try tomorrow; a payment confirm answers the order's cancel offer
+- Security scan fixes: a cap on a customer's unpaid checkouts (site setting), an authenticator enrolled within the last day no longer passes an owner's step-up (the emailed code is asked instead), staff no longer read unpaid checkouts by id, the erasure placeholder cannot be registered, an unconfigured payment webhook is 404, failed complaint photos count toward the cap, push saves are rate-limited and overflow devices deleted, the sign-in callback shows only its own messages, and a missing asset's 404 is never cached for a year.
+
 ## 0.11.0 — 2026-12-24
 
 - The admin console: a hub and a page per section, site settings in groups, and an audit log; the admin audit read names each actor

@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import { verifyCredentials } from '@supabase/server/core';
 import { isAuthSessionMissingError } from '@supabase/supabase-js';
 import { accessFor, can, canAtTemplate, type Capability } from '../domain/permissions';
+import { totpAtOf } from '../domain/stepUp';
 import { getStoreById } from '../services/store.service';
 import type { AuthUser, RequestContext, StoreContext } from '../types/auth';
 import { env } from '../utils/env';
@@ -98,11 +99,14 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
   // still knows the account is an admin and can ask for the code.
   const adminMfaPending =
     profile.role === 'ADMIN' && env.ADMIN_MFA_REQUIRED && auth.jwtClaims?.aal !== 'aal2';
+  const totpAt = auth.jwtClaims?.aal === 'aal2' ? totpAtOf(auth.jwtClaims.amr) : undefined;
   req.user = {
     id: profile.id,
     role: adminMfaPending ? 'CUSTOMER' : profile.role,
     ...(adminMfaPending && { adminMfaPending }),
+    ...(totpAt !== undefined && { totpAt }),
     memberships: profile.memberships.map((m) => ({ storeId: m.store_id, role: m.role })),
+    ...(typeof auth.jwtClaims?.iat === 'number' && { issuedAt: auth.jwtClaims.iat }),
     ownedBrandIds: profile.brands.map((b) => b.id),
   };
   next();
@@ -236,6 +240,9 @@ export function requireStore(capability: Capability): RequestHandler {
     const rules = { staffCanEditStock: store.staff_can_edit_stock };
     const access = accessFor(user, { id: store.id, brandId: store.brand_id, ...rules }, capability);
     if (store.status !== 'ACTIVE' && access === null) throw notFound('Store not found.');
+    // A deleted branch has left the board and Manage for everyone; only a repeat of its archive still reaches it (200).
+    if (store.status === 'ARCHIVED' && capability !== 'store.archive')
+      throw notFound('Store not found.');
     if (store.is_template && !canAtTemplate(access, capability)) throw notFound('Store not found.');
     if (!can(access, capability, rules)) throw forbidden('You cannot do that at this store.');
     req.store = {

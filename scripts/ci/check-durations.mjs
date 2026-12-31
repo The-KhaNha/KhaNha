@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// No hard-coded durations in business logic (CLAUDE.md §11): a `\d+_000` literal (10_000, 60_000, …) in a service,
+// No hard-coded durations in business logic (CLAUDE.md §11): a grouped literal ending in `_000` (10_000, 60_000,
+// 3_600_000, 86_400_000, …) in a service,
 // the domain layer or a client *Rules.ts file is a timeout or interval that belongs in configuration
 // (docs/CONFIGURATION.md). Tests are exempt. Prints file:line for each hit and exits 1.
 //
@@ -7,7 +8,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-export const DURATION = /\b\d+_000\b/;
+// Every group, so an hour (3_600_000) or a day (86_400_000) is caught too, not only a single `_000` group; the first
+// group takes any length, as JavaScript does (3600_000).
+export const DURATION = /\b\d+(?:_\d{3})*_000\b/;
 
 const SCOPES = [
   { dir: 'server/src/services', include: (f) => /\.[cm]?[jt]s$/.test(f) },

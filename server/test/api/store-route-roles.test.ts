@@ -95,6 +95,8 @@ const EXPECTED: Record<string, Capability> = {
   'PATCH /:storeId/profile': 'store.profile',
   'POST /:storeId/publish': 'store.publish',
   'POST /:storeId/unpublish': 'store.publish',
+  // Sent with an empty body, so the owner gets past the gate to the 400 and nothing is archived.
+  'POST /:storeId/archive': 'store.archive',
   'POST /:storeId/media/uploads': 'menu.edit',
   'PUT /:storeId/media/uploads/:uploadId/file': 'menu.edit',
   'POST /:storeId/media/uploads/:uploadId/complete': 'menu.edit',

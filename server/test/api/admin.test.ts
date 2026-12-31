@@ -11,6 +11,7 @@ import {
   type TestUser,
   expectError,
   deleteOrders,
+  TEST_PENDING_CHECKOUT_CAP,
 } from '../setup/helpers';
 import { api } from '../setup/api';
 
@@ -91,6 +92,8 @@ describe('admin settings: read and validate', () => {
         orderWindowHorizonWeeks: 4,
         pickupReminderMinutes: 30,
         whatsappMonthlyTemplateCap: 0,
+        // The seed's 5, lifted for the suites' fixture customers (test/setup/helpers.ts).
+        maxPendingCheckouts: TEST_PENDING_CHECKOUT_CAP,
         maxActiveAnnouncements: 3,
         maxBannerSlides: 5,
         newItemDays: 7,

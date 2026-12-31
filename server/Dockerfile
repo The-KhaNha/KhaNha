@@ -26,7 +26,7 @@ RUN corepack enable && pnpm install --frozen-lockfile --prod --ignore-scripts
 
 # Plain Alpine and the node binary: npm, npx, corepack, pnpm and yarn (24 MB, with advisories of their own) never
 # ship, and apk upgrade takes Alpine's fixes at build time, which a base image can lag by weeks.
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 # libstdc++ is unpinned on purpose: Alpine drops old versions from its index, so a pinned one breaks the build.
 # hadolint ignore=DL3018
 RUN apk upgrade --no-cache && apk add --no-cache libstdc++ \

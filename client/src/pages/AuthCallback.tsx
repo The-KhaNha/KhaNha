@@ -12,6 +12,15 @@ import type { User } from '../types/api';
 
 const message = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong.');
 
+/**
+ * Google's refusal in our own words. The query string is anyone's to write, so its free text is never shown: a crafted
+ * link would otherwise put an attacker's sentence on this origin as our error (security scan 27 December 2026, F13).
+ */
+const denialMessage = (error: string | null) =>
+  error === 'access_denied'
+    ? 'Google sign-in was cancelled.'
+    : 'Google could not sign you in. Please try again.';
+
 /** A Google code can be spent once: StrictMode's second effect gets the same sign-in instead of spending it again. */
 const signIns = new Map<string, Promise<User>>();
 
@@ -28,17 +37,19 @@ function signInOnce(code: string, adopt: (accessToken: string) => Promise<User>)
  * Where Google sends the person back (P15 part 05): spends `?code=` for a session, then goes where the sign-in page was
  * headed (oauthNext). The email is already marked verified by then: the database does it when Google links the
  * identity, before the session is issued, so the profile adoptSession reads says so. Google's own refusal arrives as
- * `?error_description=`.
+ * `?error=` (shown as one of our fixed messages).
  */
 export function AuthCallbackPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const adoptSession = useAuthStore((s) => s.adoptSession);
   const code = params.get('code');
-  const denied =
-    params.get('error_description') ??
-    params.get('error') ??
-    (code ? null : 'This sign-in link is incomplete.');
+  const refused = params.has('error') || params.has('error_description');
+  const denied = refused
+    ? denialMessage(params.get('error'))
+    : code
+      ? null
+      : 'This sign-in link is incomplete.';
   const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(() => {

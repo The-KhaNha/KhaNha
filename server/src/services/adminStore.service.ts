@@ -6,7 +6,7 @@ import type {
   AdminStoreViewDto,
   PublishMissing,
 } from '../types/api';
-import { AppError, notFound } from '../utils/errors';
+import { notFound } from '../utils/errors';
 import {
   toAdminStoreDto,
   toAdminViewOrderDto,
@@ -14,11 +14,9 @@ import {
   toManagedStoreDto,
 } from '../utils/serializers';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
-import { invalidate } from '../utils/cache';
-import { invalidateStoreEta } from './eta.service';
 import { listManagedItems } from './menu.service';
 import { listStoreOrders } from './order.service';
-import { getStore, invalidateStore } from './store.service';
+import { getStore, moveStore } from './store.service';
 
 // Stores for platform admins (P7.4, plans/P7_INSIGHTS_AND_ENGAGEMENT.md PR 19): the list, suspend / restore / archive,
 // and the read-only support view (D8). Every route is behind requireAdmin; nothing here is cached.
@@ -57,17 +55,10 @@ export async function listAdminStores(query: AdminStoreListQuery): Promise<Admin
   };
 }
 
-/** Every public read a store's status shows in. The slug's id and the ETA are status-blind, but go too: no stale copy. */
-function invalidatePublicReads(storeId: string, slug: string): void {
-  invalidateStore(storeId);
-  invalidate(`store_ref:${slug}`);
-  invalidateStoreEta(storeId);
-}
-
 /**
- * Suspends (SUSPENDED), restores (ACTIVE) or archives (ARCHIVED) a branch through set_store_status, with the admin's
- * reason. A repeat changes nothing and answers the store as it is; a move the store cannot make is 409
- * INVALID_STATUS_TRANSITION (archived is final); a template or an unknown store is 404.
+ * Suspends (SUSPENDED), restores (ACTIVE) or archives (ARCHIVED) a branch with the admin's reason (moveStore, which
+ * evicts its public reads). A repeat changes nothing and answers the store as it is; a move the store cannot make is
+ * 409 INVALID_STATUS_TRANSITION, an archive with open orders 409 ORDERS_OPEN; a template or an unknown store is 404.
  */
 export async function changeStoreStatus(
   storeId: string,
@@ -75,45 +66,8 @@ export async function changeStoreStatus(
   reason: string,
   ctx: RequestContext,
 ): Promise<{ store: AdminStoreDto; changed: boolean }> {
-  // Cache keys are lower-case (resolveStoreRef), and the route keeps the caller's casing.
   const id = storeId.toLowerCase();
-  // The slug is read before the write, so no read that can fail stands between the commit and the eviction.
-  const { data: target } = await supabaseAdmin
-    .from('stores')
-    .select('slug')
-    .eq('id', id)
-    .maybeSingle()
-    .throwOnError();
-  if (!target) throw notFound('Store not found.');
-  let changed: boolean;
-  try {
-    const { data } = await supabaseAdmin
-      .rpc('set_store_status', {
-        p_store_id: id,
-        p_status: status,
-        p_reason: reason,
-        p_actor: ctx.actor,
-        p_request_id: ctx.requestId,
-      })
-      .throwOnError();
-    changed = data;
-  } catch (err) {
-    if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Store not found.');
-    if (raisedByDatabase(err, 'INVALID_STATUS_TRANSITION'))
-      // Archiving never lands here: every status but ARCHIVED may archive, and ARCHIVED again is a repeat.
-      throw new AppError(
-        409,
-        'INVALID_STATUS_TRANSITION',
-        status === 'ACTIVE'
-          ? 'Only a suspended store can be restored. An archived store stays archived.'
-          : 'Only a live store can be suspended.',
-      );
-    // The write may have committed before its answer was lost: evict before rethrowing.
-    invalidatePublicReads(id, target.slug);
-    throw err;
-  }
-  // A repeat evicts too: a retry repairs an invalidation an earlier call missed.
-  invalidatePublicReads(id, target.slug);
+  const changed = await moveStore(id, status, reason, ctx);
   const { data: row } = await supabaseAdmin
     .from('stores')
     .select(ADMIN_STORE_SELECT)

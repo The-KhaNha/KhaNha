@@ -2,11 +2,11 @@ import { Router } from 'express';
 import * as analytics from '../controllers/analytics.controller';
 import * as brand from '../controllers/brand.controller';
 import { requireAuth } from '../middleware/auth';
-import { writeLimiter } from '../middleware/rateLimit';
+import { emailCodeHourlyLimiter, emailCodeLimiter, writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
 import { analyticsRangeQuerySchema } from '../schemas/analytics.schema';
 import { pushTemplateSchema } from '../schemas/menuItem.schema';
-import { createStoreSchema } from '../schemas/store.schema';
+import { archiveSchema, createStoreSchema } from '../schemas/store.schema';
 
 export const brandRouter = Router();
 
@@ -27,6 +27,17 @@ brandRouter.post(
   validate(pushTemplateSchema),
   brand.pushTemplate,
 );
+// The owner deletes a chain once every branch is deleted: the typed name, then a second step (as a branch's delete).
+brandRouter.post(
+  '/:brandId/archive',
+  requireAuth,
+  writeLimiter,
+  emailCodeLimiter,
+  emailCodeHourlyLimiter,
+  validate(archiveSchema),
+  brand.archiveBrand,
+);
+
 // The owner's branches side by side (P7.1); the service admits only the brand's owner (else 404).
 brandRouter.get(
   '/:brandId/analytics/summary',

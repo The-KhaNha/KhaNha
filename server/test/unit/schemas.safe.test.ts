@@ -1,11 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { adminStoreListQuerySchema, storeStatusReasonSchema } from '../../src/schemas/admin.schema';
+import {
+  adminStoreListQuerySchema,
+  archiveBrandSchema,
+  storeStatusReasonSchema,
+} from '../../src/schemas/admin.schema';
 import { registerSchema } from '../../src/schemas/auth.schema';
 import { phoneField, requiredPhoneField } from '../../src/schemas/common';
 import { quoteSchema, listOrdersQuerySchema } from '../../src/schemas/order.schema';
 import { submitReviewSchema } from '../../src/schemas/review.schema';
 import { createExceptionSchema } from '../../src/schemas/storeHours.schema';
+import { archiveSchema, namesMatch } from '../../src/schemas/store.schema';
 import { createException } from '../../src/services/storeHours.service';
 
 const validOrder = {
@@ -22,6 +27,17 @@ describe('registerSchema', () => {
     expect(spaces.success).toBe(false);
     expect(spaces.error?.issues[0]?.message).toBe('Password cannot be only spaces.');
     expect(registerSchema.safeParse({ ...base, password: 'open sesame' }).success).toBe(true);
+  });
+
+  // Security scan 27 December 2026, F16: the erasure placeholder's domain cannot be registered.
+  it('refuses an address on the reserved .invalid domain', () => {
+    const user = { name: 'Ravi Kumar', password: 'pw123456', phone: '9876543210' };
+    for (const email of [
+      'deleted-7d0f4b8e-3c1a-4f5e-9b2d-1a2b3c4d5e6f@deleted.invalid',
+      'Someone@Deleted.INVALID ',
+    ])
+      expect(registerSchema.safeParse({ ...user, email }).success).toBe(false);
+    expect(registerSchema.safeParse({ ...user, email: 'ravi@invalid.example' }).success).toBe(true);
   });
 
   const base = {
@@ -447,5 +463,50 @@ describe('adminStoreListQuerySchema', () => {
   it('refuses an unknown status and a negative or fractional cursor', () => {
     for (const query of [{ status: 'OPEN' }, { cursor: '-1' }, { cursor: '1.5' }])
       expect(adminStoreListQuerySchema.safeParse(query).success).toBe(false);
+  });
+});
+
+describe('archiveSchema (POST /api/stores/:storeId/archive, /api/brands/:brandId/archive)', () => {
+  it('takes the typed name, trimmed, and an optional 6-digit code', () => {
+    expect(archiveSchema.parse({ confirmName: '  North Cafe ' })).toEqual({
+      confirmName: 'North Cafe',
+    });
+    expect(archiveSchema.parse({ confirmName: 'North Cafe', code: '123456' })).toEqual({
+      confirmName: 'North Cafe',
+      code: '123456',
+    });
+  });
+
+  it('refuses a missing, blank or too long name, a code that is not 6 digits, and an extra key', () => {
+    for (const body of [
+      {},
+      { confirmName: '   ' },
+      { confirmName: '\u200b' },
+      { confirmName: 'x'.repeat(81) },
+      { confirmName: 'North Cafe', code: '12345' },
+      { confirmName: 'North Cafe', code: '12345a' },
+      { confirmName: 'North Cafe', reason: 'extra' },
+    ])
+      expect(archiveSchema.safeParse(body).success, JSON.stringify(body)).toBe(false);
+  });
+});
+
+describe('archiveBrandSchema (POST /api/admin/brands/:brandId/archive)', () => {
+  it('needs the typed name and a reason', () => {
+    expect(
+      archiveBrandSchema.parse({ confirmName: ' Chai Co ', reason: ' Never opened ' }),
+    ).toEqual({ confirmName: 'Chai Co', reason: 'Never opened' });
+    expect(archiveBrandSchema.safeParse({ confirmName: 'Chai Co' }).success).toBe(false);
+    expect(archiveBrandSchema.safeParse({ reason: 'Never opened' }).success).toBe(false);
+  });
+});
+
+describe('namesMatch (the typed confirmation of a delete)', () => {
+  it('ignores case and blanks around the name, and nothing else', () => {
+    expect(namesMatch('  north CAFE ', 'North Cafe')).toBe(true);
+    expect(namesMatch('North Cafe', ' North Cafe\u00a0')).toBe(true);
+    expect(namesMatch('North  Cafe', 'North Cafe')).toBe(false);
+    expect(namesMatch('North Caf', 'North Cafe')).toBe(false);
+    expect(namesMatch('', 'North Cafe')).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, ReceiptText, Settings, Store as StoreIcon } from 'lucide-react';
+import { Plus, ReceiptText, Settings, Store as StoreIcon, Trash2 } from 'lucide-react';
 import { Button, ButtonLink } from '../components/Button';
 import { Card } from '../components/Card';
 import { EmptyState } from '../components/EmptyState';
@@ -8,8 +8,10 @@ import { ErrorState } from '../components/ErrorState';
 import { cn } from '../lib/cn';
 import { tr, useT } from '../lib/i18n';
 import { Skeleton } from '../components/Skeleton';
+import { DeleteFlow } from '../features/manage/DeleteFlow';
 import { OpenBranch } from '../features/manage/OpenBranch';
 import {
+  canDeleteChain,
   manageHome,
   shellTabs,
   storeHref,
@@ -17,7 +19,8 @@ import {
   type ShellTab,
 } from '../features/manage/manageRules';
 import { useStoreEntries } from '../features/manage/useStoreEntries';
-import type { User } from '../types/api';
+import { archiveChain } from '../services/manageStores';
+import type { MyBrand, User } from '../types/api';
 
 const TILES: Record<ShellTab, { label: string; icon: typeof Settings }> = {
   board: { label: tr('Orders'), icon: ReceiptText },
@@ -69,6 +72,7 @@ export function StaffStoresPage() {
   const { isLoading, error, retry } = stores;
   const navigate = useNavigate();
   const [opening, setOpening] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<MyBrand | null>(null);
   const own = new Set(
     (brands.data ?? []).flatMap((b) => [b.template?.id, ...b.stores.map((s) => s.id)]),
   );
@@ -131,43 +135,81 @@ export function StaffStoresPage() {
       {(brands.data ?? []).map((brand) => (
         <section key={brand.id} aria-label={brand.name}>
           <h2 className="mb-2 font-bold">{brand.name}</h2>
-          {brand.stores.length === 0 && (
-            <p className="mb-3 text-sm text-muted">
-              {t(
-                'No branches yet. Set up the menu in the brand template, then open your first branch.',
-              )}
+          {brand.status === 'ARCHIVED' ? (
+            <p className="text-sm text-muted">
+              {t('This chain was deleted. Its order and payment records are kept.')}
             </p>
-          )}
-          <ul className="space-y-3">
-            {rows
-              .filter((r) => r.id === brand.template?.id || brand.stores.some((s) => s.id === r.id))
-              .map((entry) => (
-                <li key={entry.id}>
-                  <EntryLink entry={entry} user={user} />
-                </li>
-              ))}
-          </ul>
-          {opening === brand.id ? (
-            <OpenBranch
-              brandId={brand.id}
-              onCancel={() => setOpening(null)}
-              onOpened={(store) => {
-                brands.reload();
-                navigate(storeHref(store.slug, 'manage', 'profile'));
-              }}
-            />
           ) : (
-            <Button
-              variant="secondary"
-              className="mt-3"
-              iconLeft={<Plus className="h-4 w-4" aria-hidden />}
-              onClick={() => setOpening(brand.id)}
-            >
-              {t('Open a branch')}
-            </Button>
+            <>
+              {brand.stores.length === 0 && (
+                <p className="mb-3 text-sm text-muted">
+                  {t(
+                    'No branches yet. Set up the menu in the brand template, then open your first branch.',
+                  )}
+                </p>
+              )}
+              <ul className="space-y-3">
+                {rows
+                  .filter(
+                    (r) => r.id === brand.template?.id || brand.stores.some((s) => s.id === r.id),
+                  )
+                  .map((entry) => (
+                    <li key={entry.id}>
+                      <EntryLink entry={entry} user={user} />
+                    </li>
+                  ))}
+              </ul>
+              {opening === brand.id ? (
+                <OpenBranch
+                  brandId={brand.id}
+                  onCancel={() => setOpening(null)}
+                  onOpened={(store) => {
+                    brands.reload();
+                    navigate(storeHref(store.slug, 'manage', 'profile'));
+                  }}
+                />
+              ) : (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    variant="secondary"
+                    iconLeft={<Plus className="h-4 w-4" aria-hidden />}
+                    onClick={() => setOpening(brand.id)}
+                  >
+                    {t('Open a branch')}
+                  </Button>
+                  <Button
+                    variant="ghost-danger"
+                    iconLeft={<Trash2 className="h-4 w-4" aria-hidden />}
+                    disabled={!canDeleteChain(brand)}
+                    onClick={() => setDeleting(brand)}
+                  >
+                    {t('Delete chain')}
+                  </Button>
+                </div>
+              )}
+              {!canDeleteChain(brand) && (
+                <p className="mt-1 text-caption text-muted">
+                  {t('Delete every branch first to delete the chain.')}
+                </p>
+              )}
+            </>
           )}
+          <DeletedBranches brand={brand} />
         </section>
       ))}
+      {deleting && user && (
+        <DeleteFlow
+          kind="chain"
+          name={deleting.name}
+          email={user.email}
+          archive={(body) => archiveChain(deleting.id, body)}
+          onDone={() => {
+            setDeleting(null);
+            brands.reload();
+          }}
+          onCancel={() => setDeleting(null)}
+        />
+      )}
       {otherGroups.map((group) => (
         <section key={group ?? ''} aria-label={group ?? t('Your stores')}>
           {group && <h2 className="mb-2 font-bold">{group}</h2>}
@@ -182,6 +224,25 @@ export function StaffStoresPage() {
           </ul>
         </section>
       ))}
+    </div>
+  );
+}
+
+/** A chain's deleted branches, by name: gone from the board and Manage, listed so the owner knows where they went. */
+function DeletedBranches({ brand }: { brand: MyBrand }) {
+  const t = useT();
+  const gone = brand.stores.filter((s) => s.status === 'ARCHIVED');
+  if (gone.length === 0) return null;
+  return (
+    <div className="mt-3">
+      <h3 className="text-caption font-semibold text-muted">{t('Deleted branches')}</h3>
+      <ul className="mt-1 space-y-1 text-sm text-muted">
+        {gone.map((s) => (
+          <li key={s.id} className="wrap-anywhere">
+            {s.name}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

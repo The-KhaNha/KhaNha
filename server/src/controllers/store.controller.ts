@@ -4,8 +4,12 @@ import * as storeService from '../services/store.service';
 import { platformBanner } from '../services/banner.service';
 import type { StoreListResponseDto, StoreRatingDto } from '../types/api';
 import { storeRatings } from '../services/review.service';
-import type { StoreListQuery, UpdateStoreProfileInput } from '../schemas/store.schema';
-import { currentStore, requestContext } from '../middleware/auth';
+import type {
+  ArchiveInput,
+  StoreListQuery,
+  UpdateStoreProfileInput,
+} from '../schemas/store.schema';
+import { currentStore, currentUser, requestContext } from '../middleware/auth';
 import type { UpdateStoreSettingsInput } from '../schemas/storeSettings.schema';
 import * as scheduleService from '../services/schedule.service';
 import type { CreateExceptionInput, SetStoreHoursInput } from '../schemas/storeHours.schema';
@@ -178,6 +182,22 @@ export const publishStore: RequestHandler = async (req, res) => {
   res.json({
     store: await storeService.setStoreStatus(currentStore(req).id, 'ACTIVE', requestContext(req)),
   });
+};
+
+/**
+ * POST /api/stores/:storeId/archive, after requireStore('store.archive'): the owner deletes the branch (an archive).
+ * A repeat answers the archived store and logs nothing.
+ */
+export const archiveStore: BodyHandler<ArchiveInput> = async (req, res) => {
+  const { id } = currentStore(req);
+  const { store, changed } = await storeService.archiveStore(
+    id,
+    req.body,
+    currentUser(req),
+    requestContext(req),
+  );
+  if (changed) req.log.info({ storeId: id, by: currentUser(req).id }, 'Branch deleted');
+  res.json({ store });
 };
 
 /** POST /api/stores/:storeId/unpublish, after requireStore('store.publish'). */

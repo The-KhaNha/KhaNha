@@ -71,3 +71,26 @@ export const pushTemplate = async (
       body,
     })
   ).updated;
+
+/** What confirms a delete: the name typed, and the emailed code once the server asked for one (400 on `code`). */
+export interface ArchiveConfirmation {
+  confirmName: string;
+  code?: string;
+}
+
+/**
+ * Deletes (archives) a branch: the owner only. 400 on `code` asks for the emailed code, 403 MFA_REQUIRED for the
+ * authenticator's, 409 ORDERS_OPEN while orders are open; a repeat answers the archived store.
+ */
+export const archiveStore = async (storeId: string, body: ArchiveConfirmation) =>
+  (await request<{ store: ManagedStore }>(store(storeId, '/archive'), { method: 'POST', body }))
+    .store;
+
+/** Archives a chain whose branches are all deleted, its template too; answers it as My brands lists it. */
+export const archiveChain = async (brandId: string, body: ArchiveConfirmation) =>
+  (
+    await request<{ brand: MyBrand }>(`/brands/${encodeURIComponent(brandId)}/archive`, {
+      method: 'POST',
+      body,
+    })
+  ).brand;

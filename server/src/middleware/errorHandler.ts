@@ -54,6 +54,10 @@ export const errorHandler: ErrorRequestHandler = (thrown: unknown, req, res, _ne
   const err = asDatabaseUnavailable(thrown) ?? thrown;
   const { status, code, message, details, logLevel, logFields } = describeError(err);
   if (err instanceof IntegrationError) res.set('Retry-After', RETRY_AFTER_SECONDS);
+  // A 429 raised past the limiters (the unpaid-checkout cap, a phone code's daily bound) carries its wait in the body;
+  // the header says it too, as a limiter's own refusal does.
+  else if (status === 429 && details && 'retryAfterSeconds' in details)
+    res.set('Retry-After', String(details.retryAfterSeconds));
   // The one place a failed request is logged. Only 5xx carries the error and its stack; a 4xx is an expected
   // client error, and 401/403/429 and a pickup lockout (423) are warn because a burst of them is worth noticing. A repeat 429 in its window
   // is debug (AppError.logLevel): the first one already said so. A PGRST102 400 is warn (describeDatabaseError).

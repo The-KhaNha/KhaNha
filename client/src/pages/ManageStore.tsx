@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Navigate, NavLink, Route, Routes, useParams } from 'react-router-dom';
+import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { ExternalLink, Hourglass } from 'lucide-react';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
@@ -33,7 +33,7 @@ import { ManageTeamTab } from './ManageTeam';
 import { NotFoundPage } from './NotFound';
 import { ManageHoursPage } from './ManageHours';
 import { ManageMenuTab } from './ManageMenu';
-import { ManageProfileTab } from './ManageProfile';
+import { DeleteBranchZone, ManageProfileTab } from './ManageProfile';
 import { ManageComplaintsTab } from './ManageComplaints';
 import { ManageReviewsTab } from './ManageReviews';
 import { ManageStockTab } from './ManageStock';
@@ -79,6 +79,7 @@ export function ManageStorePage() {
   const adminView = !!user && user.role === 'ADMIN' && !ownId && !brandsPending;
   const pub = useStoreByRef(storeSlug, undefined, adminView);
   const { retry: reloadStores } = useStores();
+  const navigate = useNavigate();
 
   if (!user || brandsPending) return <Loading />;
   if (!ownId && !adminView) {
@@ -129,6 +130,17 @@ export function ManageStorePage() {
     reloadStores();
   };
 
+  // A deleted branch has left Manage: back to the store list, which shows it as deleted.
+  const deleted = () => {
+    dropPersisted(`store:${view.slug}`);
+    dropPersisted(`store:${view.id}`);
+    // The list's reload below dies with this page: the saved list must not show the deleted branch meanwhile.
+    dropPersisted('stores');
+    if (owner) brands.reload();
+    reloadStores();
+    navigate('/staff', { replace: true });
+  };
+
   const allowed = (path: string) =>
     (!view.isTemplate || TEMPLATE_TABS.includes(path)) &&
     // `complaints.decide`, `reviews.manage`, `preorders.manage` and `announcements.manage` are the same two roles as `settings.edit`.
@@ -142,7 +154,14 @@ export function ManageStorePage() {
     menu: <ManageMenuTab store={view} onChanged={refresh} />,
     stock: <ManageStockTab store={view} />,
     costs: <ManageCostsTab store={view} />,
-    profile: managed.data && <ManageProfileTab store={managed.data.store} onSaved={refresh} />,
+    profile: managed.data && (
+      <>
+        <ManageProfileTab store={managed.data.store} onSaved={refresh} />
+        {!view.isTemplate && canPublish(user, view.brand.id) && (
+          <DeleteBranchZone store={managed.data.store} email={user.email} onDeleted={deleted} />
+        )}
+      </>
+    ),
     hours: <ManageHoursPage store={view} onChanged={refresh} />,
     settings: <ManageSettingsTab storeId={view.id} />,
     policy: <ManagePolicyTab store={view} />,

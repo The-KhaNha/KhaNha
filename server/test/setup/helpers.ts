@@ -147,6 +147,7 @@ export async function deleteTestUser(user: TestUser | undefined): Promise<void> 
 export async function resetDemoData(): Promise<void> {
   if (resolveTestTarget() !== 'local') throw new Error('resetDemoData is destructive: local only.');
   await seedDemo();
+  await liftPendingCheckoutCap();
   // The seed rewrote the menu behind the API's back; drop the in-process read cache (utils/cache.ts).
   invalidate();
 }
@@ -156,7 +157,23 @@ export async function resetSiteSettings(): Promise<void> {
   if (resolveTestTarget() !== 'local')
     throw new Error('resetSiteSettings is destructive: local only.');
   await resetSiteSettingsRow();
+  await liftPendingCheckoutCap();
   invalidate('site_settings');
+}
+
+/**
+ * The suites' fixture customers leave many unpaid checkouts alive (a hold lasts ten minutes), far past the real cap of
+ * unpaid checkouts per customer (max_pending_checkouts, security scan F6). The local test database lifts it to the most
+ * the setting allows; checkout-holds.test.ts lowers it to test the cap itself. Never on staging.
+ */
+export const TEST_PENDING_CHECKOUT_CAP = 50;
+export async function liftPendingCheckoutCap(): Promise<void> {
+  if (resolveTestTarget() !== 'local') return;
+  await supabaseAdmin
+    .from('site_settings')
+    .update({ max_pending_checkouts: TEST_PENDING_CHECKOUT_CAP })
+    .eq('id', true)
+    .throwOnError();
 }
 
 /**
