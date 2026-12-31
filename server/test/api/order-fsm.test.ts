@@ -2,7 +2,7 @@
 // machine"). Two stores of its own: every transition and refusal with its side effects (status, stock, events,
 // audit), the races, the replays, then a fast-check model run that checks every invariant after every command.
 import { randomUUID } from 'node:crypto';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ALLOWED_TRANSITIONS } from '../../src/services/order.service';
 import type { OrderStatus } from '../../src/types/enums';
