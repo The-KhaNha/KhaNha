@@ -83,7 +83,9 @@ describe('PauseControl', () => {
       .mockReset()
       .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
       .mockResolvedValueOnce(paused);
-    api.resumeStore.mockReset().mockResolvedValueOnce(open);
+    api.resumeStore
+      .mockReset()
+      .mockImplementationOnce(() => new Promise((r) => setTimeout(() => r(open), 30)));
     function Two() {
       const [store, setStore] = useState(open);
       const mutate = (fn: (s: Store) => Store) => setStore(fn);
@@ -100,7 +102,11 @@ describe('PauseControl', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pause orders' }));
     fireEvent.click(screen.getByRole('button', { name: 'Until I resume' }));
     fireEvent.click(screen.getAllByRole('button', { name: 'Resume' })[1]!);
-    fireEvent.click(await screen.findByRole('button', { name: 'Pause online orders' }));
+    // The resume shows this button at once, disabled until its request answers (late, on purpose): a click
+    // before then does nothing, so wait for it to be usable.
+    const pauseAgain = await screen.findByRole('button', { name: 'Pause online orders' });
+    await waitFor(() => expect(pauseAgain).toBeEnabled());
+    fireEvent.click(pauseAgain);
     fireEvent.click(screen.getByRole('button', { name: 'Until I resume' }));
     await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('PAUSED'));
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Resume' })).toHaveLength(2));

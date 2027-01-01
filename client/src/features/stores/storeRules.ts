@@ -40,20 +40,23 @@ export type Range = [start: number, end: number];
 
 /** Where `words` (folded) occur in `text`, as ranges of the original string, in order and never overlapping. */
 function matchRanges(text: string, words: string[]): Range[] {
-  let folded = '';
-  // For each folded character, where its source character starts: folding can shorten a string.
+  // The string the filter matches: lower-casing a character alone can differ (a Greek final sigma).
+  const folded = foldText(text);
+  // For each folded character, where its source character starts: folding can shorten or lengthen a string.
   const from: number[] = [];
   let at = 0;
   for (const char of text) {
-    const plain = foldText(char);
-    folded += plain;
-    for (let i = 0; i < plain.length; i++) from.push(at);
+    const { length } = foldText(char);
+    for (let i = 0; i < length; i++) from.push(at);
     at += char.length;
   }
   const found: Range[] = [];
   for (const word of words) {
     for (let i = folded.indexOf(word); i >= 0; i = folded.indexOf(word, i + word.length)) {
-      found.push([from[i]!, from[i + word.length] ?? text.length]);
+      let end = i + word.length;
+      // A match ending inside what one character folded to covers that whole character.
+      while (end < from.length && from[end] === from[end - 1]) end++;
+      found.push([from[i]!, from[end] ?? text.length]);
     }
   }
   const merged: Range[] = [];

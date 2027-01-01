@@ -245,6 +245,12 @@ function LocationField({
   const { state, ask } = useGeolocation();
   const useHere = useRef<HTMLButtonElement>(null);
   const errorId = useId();
+  // Counts the person's own changes: a position asked for before the latest one arrives too late.
+  const edits = useRef(0);
+  const edit = (next: { lat?: string; lng?: string }) => {
+    edits.current += 1;
+    onChange(next);
+  };
   const failed =
     state.status === 'denied'
       ? tr('Location is blocked for this site. Allow it in your browser, or type the numbers.')
@@ -265,9 +271,13 @@ function LocationField({
         disabled={disabled}
         iconLeft={<LocateFixed className="h-4 w-4" aria-hidden />}
         // Five decimals, about 1 m: what the server keeps.
-        onClick={() =>
-          ask((p) => onChange({ lat: String(+p.lat.toFixed(5)), lng: String(+p.lng.toFixed(5)) }))
-        }
+        onClick={() => {
+          const asked = edits.current;
+          ask((p) => {
+            if (asked !== edits.current) return;
+            onChange({ lat: String(+p.lat.toFixed(5)), lng: String(+p.lng.toFixed(5)) });
+          });
+        }}
       >
         {t('Use this device’s location')}
       </Button>
@@ -285,7 +295,7 @@ function LocationField({
           disabled={disabled}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
-          onChange={(e) => onChange({ lat: e.target.value })}
+          onChange={(e) => edit({ lat: e.target.value })}
           className="min-w-0 flex-1 basis-32"
         />
         <Input
@@ -296,7 +306,7 @@ function LocationField({
           disabled={disabled}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
-          onChange={(e) => onChange({ lng: e.target.value })}
+          onChange={(e) => edit({ lng: e.target.value })}
           className="min-w-0 flex-1 basis-32"
         />
       </div>
@@ -310,7 +320,7 @@ function LocationField({
           variant="secondary"
           disabled={disabled}
           onClick={() => {
-            onChange({ lat: '', lng: '' });
+            edit({ lat: '', lng: '' });
             // This button goes with the numbers: keep the keyboard on the field.
             useHere.current?.focus();
           }}

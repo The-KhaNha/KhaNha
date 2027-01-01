@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ManagedStore } from '../types/api';
 
@@ -187,6 +187,44 @@ describe('ManageProfileTab: cuisine and location', () => {
     await waitFor(() =>
       expect(api.updateStoreProfile).toHaveBeenLastCalledWith('s1', { location: null }),
     );
+  });
+
+  /** A position request left pending until the test answers it. */
+  const pendingLocation = () => {
+    let ok!: PositionCallback;
+    vi.stubGlobal('navigator', {
+      geolocation: { getCurrentPosition: (success: PositionCallback) => (ok = success) },
+    });
+    return () =>
+      act(() =>
+        ok({ coords: { latitude: 12.971599, longitude: 77.594566 } } as GeolocationPosition),
+      );
+  };
+
+  it.each(['Latitude', 'Longitude'])(
+    'a late position never overwrites an edit of %s made meanwhile',
+    (label) => {
+      const arrive = pendingLocation();
+      render(<ManageProfileTab store={store} onSaved={onSaved} />);
+      fireEvent.click(chip('Use this device’s location'));
+      fireEvent.change(screen.getByLabelText(label), { target: { value: '10' } });
+      arrive();
+      expect(screen.getByLabelText(label)).toHaveValue('10');
+      const other = label === 'Latitude' ? 'Longitude' : 'Latitude';
+      expect(screen.getByLabelText(other)).toHaveValue('');
+    },
+  );
+
+  it('a late position never brings back a removed location', () => {
+    const arrive = pendingLocation();
+    render(
+      <ManageProfileTab store={{ ...store, location: { lat: 1, lng: 2 } }} onSaved={onSaved} />,
+    );
+    fireEvent.click(chip('Use this device’s location'));
+    fireEvent.click(chip('Remove location'));
+    arrive();
+    expect(screen.getByLabelText('Latitude')).toHaveValue('');
+    expect(screen.getByLabelText('Longitude')).toHaveValue('');
   });
 
   it('does not send half a location', () => {

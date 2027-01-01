@@ -9,7 +9,7 @@ import { Input } from '../components/Input';
 import { PoliciesLink } from '../components/PoliciesLink';
 import { StoreBanner } from '../components/StoreBanner';
 import { StoreCard, StoreCardSkeleton } from '../components/StoreCard';
-import { STORE_SEARCH_DRAFT_KEY } from '../features/auth/authStore';
+import { selectUser, STORE_SEARCH_DRAFT_KEY, useAuthStore } from '../features/auth/authStore';
 import { useConfig } from '../features/config/useConfig';
 import { HomeHero } from '../features/stores/HomeHero';
 import { groupByArea, searchStores } from '../features/stores/storeRules';
@@ -20,11 +20,17 @@ import { useSessionDraft } from '../lib/sessionDraft';
 const SEARCH_FROM_STORES = 6;
 const NO_QUERY = { q: '' };
 
+/** Keyed on the account: a session that changes under the open page must not keep the previous person's search. */
+export function StoreListPage() {
+  const userId = useAuthStore((s) => selectUser(s)?.id);
+  return <StoreList key={userId} />;
+}
+
 /**
  * `/`: the pitch, then the stores grouped by area below it (not overlapping it: an area heading on the paprika could
  * not be read). With one active store there is nothing to choose, so the visitor goes straight to its page.
  */
-export function StoreListPage() {
+function StoreList() {
   const { stores, banner, isLoading, error, retry, updatedAt } = useStores();
   const { features, discovery } = useConfig();
   const [{ q }, setSearch] = useSessionDraft(STORE_SEARCH_DRAFT_KEY, NO_QUERY);

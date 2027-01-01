@@ -75,4 +75,15 @@ describe('searchStores', () => {
     const [other] = searchStores(decomposed, 'cafe', labels);
     expect(decomposed[0]!.name.slice(...other!.highlight.name[0]!)).toBe('Cafe\u0301');
   });
+
+  it('covers the whole source character when a match ends inside what it folds to', () => {
+    // U+095E folds to two characters (the letter and its nukta).
+    const [match] = searchStores([row('\u095E\u0942\u0921', null, 'b')], '\u092B', labels);
+    expect(match!.highlight.name).toEqual([[0, 1]]);
+  });
+
+  it('highlights against the same folded text the filter matches, final sigma included', () => {
+    const [match] = searchStores([row('ΓΥΡΟΣ', null, 'b')], 'γυρος', labels);
+    expect(match!.highlight.name).toEqual([[0, 5]]);
+  });
 });
