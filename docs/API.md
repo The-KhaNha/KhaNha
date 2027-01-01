@@ -467,8 +467,8 @@ endsOn, kind, opensAt, closesAt, label }] }`: `HH:MM` wall times in the store's 
   store, list and menu, which every review write drops ([Reviews](#reviews)).
 - **Discovery fields** (P12). Each row of `GET /stores` (`StoreSummaryDto`, not `StoreDto`) also has `tags` (at most
   3 ids from `/config`'s `discovery.tags`), `location` (`{ lat, lng }` to four decimals, about 11 m, or null) and
-  `popularity` (0–3). 0 is a store with fewer than 10 collected orders in business days from seven days ago (UTC date)
-  to today; the rest are ranked 1–3 by thirds among the listed stores, equal counts sharing a bucket. The count is
+  `popularity` (0–3). 0 is a store with fewer than 10 collected orders over seven business dates (today, by the UTC
+  date, and the six before it); the rest are ranked 1–3 by thirds among the listed stores, equal counts sharing a bucket. The count is
   never sent. It is computed inside the cached `stores:list` entry and no write invalidates it: it moves with the
   daily rollup ([ANALYTICS.md](ANALYTICS.md#popularity-bucket-public)). These fields are sent whether or not the
   `discovery` flag is on. Twenty rows stay under 8 KB gzipped (`server/test/api/store-discovery.test.ts`).
@@ -2296,16 +2296,27 @@ as the customer through `complaint.service.reportOrder` (kind `OTHER`, the actor
 answer `no-store`; another store's chat is 404. A customer's number or WhatsApp id is never in an answer: a chat is
 named by `customerName` (WhatsApp's profile name) and the order's pickup token.
 
-- `GET /stores/:storeId/chats`: 200 `{ inbox: boolean, chats: WhatsAppChatDto[] }`. `inbox` is false (and `chats`
-  empty) unless `whatsapp_chat` is on, the store's number is `LIVE` and `whatsappInboxEnabled`; the board shows its
-  WhatsApp tab only while it is true. The chats handed to the staff, newest message first, at most 100.
-  `WhatsAppChatDto`: `{ id, customerName, orderId, orderToken, mode, lastInboundAt, handedOverAt, windowClosesAt }`
-  (client: `WhatsAppChat`); `windowClosesAt` is 24 hours after `lastInboundAt`.
-- `GET /stores/:storeId/chats/:chatId/messages`: 200 `{ chat: WhatsAppChatDto, messages: WhatsAppChatMessageDto[] }`,
-  the newest 200, oldest first. `WhatsAppChatMessageDto`: `{ id, direction: 'IN' | 'OUT', body, createdAt, pending }`;
-  `pending` is a staff reply Meta never answered (its send still running, or timed out), which may not have reached
-  the customer (the board shows it "Not confirmed"). 409 `CHAT_NOT_IN_INBOX` when the store's `whatsappInboxEnabled`
-  or its `whatsapp_chat` flag is off: a switched-off inbox is read by no one.
+- `GET /stores/:storeId/chats?before=`: 200 `{ inbox: boolean, chats: WhatsAppChatDto[], nextCursor: string | null }`.
+  `inbox` is false (`chats` empty, `nextCursor` null) unless `whatsapp_chat` is on, the store's number is `LIVE` and
+  `whatsappInboxEnabled`; the board shows its WhatsApp tab only while it is true. Every chat of the store, whatever its
+  `mode`, the customer's latest message first, 100 a page. `nextCursor` (`<ISO time>_<uuid>`) is null on the last page;
+  pass it as `before` for the next one. A malformed `before`, or one whose time is not a real time, is 400
+  `VALIDATION_ERROR`. The first page also carries the chats the staff have (`mode: STAFF`, up to 100: a chat goes back
+  to the bot after 24 hours), so one waiting for an answer never falls past a page of newer bot chats; a later page may list one of them again, so keep one per `id`.
+  `lastMessage.body` is the start of the message (120 characters); a `kind: other` message's body is the WhatsApp type.
+  `WhatsAppChatDto`: `{ id, customerName, orderId, orderToken, mode, lastInboundAt, handedOverAt, windowClosesAt,
+lastMessage }` (client: `WhatsAppChat`); `windowClosesAt` is 24 hours after `lastInboundAt`. `lastMessage` is the
+  newest message, `{ body, at, direction, fromBot, kind }`, or null when none is kept (always null in the thread's
+  `chat`).
+- `GET /stores/:storeId/chats/:chatId/messages?before=`: 200
+  `{ chat: WhatsAppChatDto, messages: WhatsAppChatMessageDto[] }`, for a chat of any mode: the newest 200, oldest
+  first. `before` (an ISO 8601 time, the oldest message shown) gives the 200 older than it; anything else is 400
+  `VALIDATION_ERROR`. `WhatsAppChatMessageDto`:
+  `{ id, direction: 'IN' | 'OUT', body, createdAt, pending, fromBot, kind: 'text' | 'tap' | 'other' }`. `tap` is the
+  label of a choice the customer tapped; `other` is a label for a kind not shown ("Photo", "Voice message"). `pending`
+  is a staff reply Meta never answered (its send still running, or timed out), which may not have reached the customer
+  (the board shows it "Not confirmed"). 409 `CHAT_NOT_IN_INBOX` when the store's `whatsappInboxEnabled` or its
+  `whatsapp_chat` flag is off: a switched-off inbox is read by no one.
 - `POST /stores/:storeId/chats/:chatId/messages` `{ body, clientKey?, handedOverAt? }` (`body` 1–4096 characters, not
   blank; `clientKey` a uuid, one per draft, kept until it is sent; `handedOverAt` the chat's `handedOverAt` as the
   member last read it, ISO 8601): 201 `{ message: WhatsAppChatMessageDto }`, sent as a text
@@ -2319,7 +2330,7 @@ named by `customerName` (WhatsApp's profile name) and the order's pickup token.
   `CHAT_WINDOW_CLOSED` once 24 hours have passed since the customer last wrote (by Meta's time for the message, so a
   delivery Meta made late does not reopen it); a provider failure is 503 `UPSTREAM_UNAVAILABLE` with `Retry-After: 5`.
 - `POST /stores/:storeId/chats/:chatId/release` `{ handedOverAt? }` (optional body, as on a reply): 204; the chat goes
-  back to the bot and leaves the list. Idempotent: a chat the bot already has is left as it is. 409
+  back to the bot and stays listed. Idempotent: a chat the bot already has is left as it is. 409
   `CHAT_HANDED_OVER_AGAIN` when `handedOverAt` is given and the customer has handed the chat over again since: it stays
   in the inbox.
   `writeLimiter`. Switching `whatsappInboxEnabled` off (`PATCH /stores/:storeId/settings`) does the same to every

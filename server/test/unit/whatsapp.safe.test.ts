@@ -2,7 +2,12 @@
 // what Meta's adapter sends (fetch stubbed).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { metaWhatsAppSender } from '../../src/integrations/whatsapp/meta';
-import { parseInbound, signPayload, verifySignature } from '../../src/integrations/whatsapp/port';
+import {
+  parseInbound,
+  signPayload,
+  TAP_TITLE_MAX,
+  verifySignature,
+} from '../../src/integrations/whatsapp/port';
 
 describe('verifySignature', () => {
   const raw = Buffer.from('{"entry":[]}');
@@ -79,6 +84,7 @@ describe('parseInbound', () => {
         text: 'LINK AB',
         senderName: null,
         sentAt: null,
+        title: null,
       },
       {
         messageId: 'wamid.2',
@@ -89,11 +95,12 @@ describe('parseInbound', () => {
         text: null,
         senderName: null,
         sentAt: null,
+        title: null,
       },
     ]);
   });
 
-  it("keeps a tap's reply id as its text, and the sender's WhatsApp name", () => {
+  it("keeps a tap's reply id as its text, its label, and the sender's WhatsApp name", () => {
     const value = {
       metadata: { phone_number_id: '106540352242922' },
       contacts: [{ profile: { name: ' Asha ' }, wa_id: '919876543210' }],
@@ -110,12 +117,22 @@ describe('parseInbound', () => {
           type: 'interactive',
           interactive: { button_reply: { id: 'ORDERS' } },
         },
+        {
+          from: '919876543213',
+          id: 'wamid.6',
+          type: 'interactive',
+          interactive: {
+            button_reply: { id: 'CHAT', title: ` ${'Message the café'.padEnd(120, '!')}` },
+          },
+        },
       ],
     };
     const parsed = parseInbound({ entry: [{ changes: [{ field: 'messages', value }] }] });
-    expect(parsed.map((m) => [m.text, m.senderName])).toEqual([
-      ['C:0:Drinks', 'Asha'],
-      ['ORDERS', null],
+    expect(parsed.map((m) => [m.text, m.senderName, m.title])).toEqual([
+      ['C:0:Drinks', 'Asha', 'Drinks'],
+      ['ORDERS', null, null],
+      // The label the history shows, trimmed and cut to what the column keeps (P16).
+      ['CHAT', null, 'Message the café'.padEnd(TAP_TITLE_MAX, '!')],
     ]);
   });
 

@@ -118,6 +118,8 @@ const ORDERS_WORDS = new Set([
   'where is my order?',
   'order status',
 ]);
+/** Typed words that open the food menu when ordering in the chat is on (else the greeting): what people type first. */
+const MENU_WORDS = new Set(['menu', 'order', 'food']);
 const WEBSITE_NOTE = 'Photos, options and pre-orders are on the website';
 const STATUS_WORDS: Record<string, string> = {
   PLACED: 'Placed: waiting for the café to start it',
@@ -194,7 +196,8 @@ export function botNeeds(chat: BotChat, inbound: BotInbound): BotNeeds {
     tap === 'SHOP' ||
     tap === 'REVIEW' ||
     /^[CKIQ]:/.test(tap) ||
-    (chat.state.awaiting === 'quantity' && !inbound.tapped && /^\d+$/.test(said));
+    (chat.state.awaiting === 'quantity' && !inbound.tapped && /^\d+$/.test(said)) ||
+    (!inbound.tapped && MENU_WORDS.has(said));
   return { ...none, menu: ordering, handoff: tap === 'REVIEW' && chat.cart.length > 0 };
 }
 
@@ -211,8 +214,11 @@ export function botTurn(chat: BotChat, inbound: BotInbound, facts: BotFacts): Bo
   const home = (next: Partial<BotChat> = {}, effects: BotEffect[] = []) =>
     turn(greeting(facts), { state: {}, ...next }, effects);
 
-  // "menu" and "hi" start over at any time: they never become a report or a message to the staff.
-  const restart = !tap && (said === 'menu' || said === 'hi');
+  // "menu" (or "order", "food") and "hi" start over at any time: never a report or a message to the staff.
+  const restart = !tap && (MENU_WORDS.has(said) || said === 'hi');
+  // What people type for the food: the categories when ordering here is on, else the greeting.
+  const shop = () =>
+    facts.menu && store.ordering ? turn([categories(facts.menu, store, 0)], { state: {} }) : home();
 
   if (chat.mode === 'STAFF') {
     // The café turned its inbox off: no one reads it now, so the bot has the chat again.
@@ -223,7 +229,7 @@ export function botTurn(chat: BotChat, inbound: BotInbound, facts: BotFacts): Bo
     return turn([], {}, [{ type: 'toInbox', text: inbound.text }]);
   }
 
-  if (restart) return home();
+  if (restart) return MENU_WORDS.has(said) ? shop() : home();
 
   // A typed answer the bot asked for.
   if (!tap && chat.state.awaiting === 'quantity' && /^\d+$/.test(said))
@@ -277,9 +283,7 @@ export function botTurn(chat: BotChat, inbound: BotInbound, facts: BotFacts): Bo
     case 'CHAT_DIRECT':
       return store.supportNumber ? turn([direct(store)], { state: {} }) : home();
     case 'SHOP':
-      return facts.menu && store.ordering
-        ? turn([categories(facts.menu, store, 0)], { state: {} })
-        : home();
+      return shop();
     case 'REVIEW':
       if (!store.ordering) return home();
       // The cart stays in the chat until the website opens the link (claim_cart_handoff empties it): a reply that
@@ -348,17 +352,13 @@ function greetingButtons(facts: BotFacts): BotReply[] {
   const { store } = facts;
   const choices: [string, string][] = [];
   if (store.inbox || store.supportNumber) choices.push(['CHAT', 'Message the café']);
-  if (store.contactPhone) choices.push(['CALL', 'Call']);
+  // WhatsApp allows three buttons: ordering here takes Call's place, and Call moves to the list.
+  if (store.ordering) choices.push(['SHOP', 'Order here']);
+  else if (store.contactPhone) choices.push(['CALL', 'Call']);
   choices.push(['ORDERS', 'My orders']);
   const rows = [
-    ...(store.ordering
-      ? [
-          {
-            id: 'SHOP',
-            title: 'Order in WhatsApp',
-            description: 'Pick plain items here, pay on the website',
-          },
-        ]
+    ...(store.ordering && store.contactPhone
+      ? [{ id: 'CALL', title: 'Call the café', description: "The café's phone number" }]
       : []),
     { id: 'HELP', title: 'Help', description: 'What this chat can do' },
   ];

@@ -313,16 +313,43 @@ describe('ordering in the chat (whatsapp_ordering)', () => {
   const on = (o: Partial<BotFacts> = {}, s: Partial<BotStore> = {}) =>
     facts({ menu: menu(), ...o }, { ordering: true, ...s });
 
-  it('the flag off leaves "Order in WhatsApp" out of the list, and a forged tap only greets', () => {
-    expect(rowIds(botTurn(chat(), say('hi'), facts()).replies[2])).not.toContain('SHOP');
-    expect(rowIds(botTurn(chat(), say('hi'), on()).replies[2])).toEqual(['SHOP', 'HELP']);
+  it('the flag off offers no "Order here", and a forged tap only greets', () => {
+    const off = botTurn(chat(), say('hi'), facts());
+    expect(buttonIds(off.replies[1])).toEqual(['CHAT', 'CALL', 'ORDERS']);
+    expect(rowIds(off.replies[2])).toEqual(['HELP']);
+    // On: "Order here" is a button (where people look), and Call moves to the list.
+    const greeted = botTurn(chat(), say('hi'), on());
+    expect(buttonIds(greeted.replies[1])).toEqual(['CHAT', 'SHOP', 'ORDERS']);
+    expect(rowIds(greeted.replies[2])).toEqual(['CALL', 'HELP']);
+    expect(rowIds(botTurn(chat(), say('hi'), on({}, { contactPhone: null })).replies[2])).toEqual([
+      'HELP',
+    ]);
     const forged = botTurn(chat(), tap(`I:${tea.id}`), facts({ menu: menu() }));
     expect(forged.chat.state).toEqual({});
     expect(ui(forged.replies[0])?.type).toBe('cta_url');
   });
 
+  it('typed "menu", "order" or "food" opens the categories; with ordering off, the greeting', () => {
+    for (const word of ['menu', 'Order', 'FOOD']) {
+      const turn = botTurn(
+        chat({ state: { awaiting: 'quantity', itemId: tea.id } }),
+        say(word),
+        on(),
+      );
+      expect(ui(turn.replies[0])?.type).toBe('list');
+      expect(ui(turn.replies[0])?.body.text).toContain('Pick a category');
+      expect(turn.chat.state).toEqual({});
+      expect(ui(botTurn(chat(), say(word), facts()).replies[0])?.type).toBe('cta_url');
+    }
+    // "hi" still greets, ordering on or off.
+    expect(ui(botTurn(chat(), say('hi'), on()).replies[0])?.type).toBe('cta_url');
+  });
+
   it('needs the menu only for ordering', () => {
     expect(botNeeds(chat(), tap('SHOP')).menu).toBe(true);
+    expect(botNeeds(chat(), say('Menu')).menu).toBe(true);
+    expect(botNeeds(chat(), say('hi')).menu).toBe(false);
+    expect(botNeeds(chat({ mode: 'STAFF' }), say('menu')).menu).toBe(false);
     expect(botNeeds(chat(), tap(`I:${tea.id}`)).menu).toBe(true);
     expect(botNeeds(chat({ state: { awaiting: 'quantity', itemId: tea.id } }), say('4')).menu).toBe(
       true,

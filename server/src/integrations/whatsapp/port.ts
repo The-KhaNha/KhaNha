@@ -47,12 +47,16 @@ export interface InboundMessage {
   senderName: string | null;
   /** When the customer sent it (Meta's `timestamp`, Unix seconds), ISO; null when absent or not a time. */
   sentAt: string | null;
+  /** The label of the button or list row tapped (`interactive`), as the customer saw it; the chat history shows it. */
+  title: string | null;
 }
 
 /** Longest text kept from one message (whatsapp_events.body); WhatsApp allows 4096. */
 export const INBOUND_TEXT_MAX = 4096;
 /** Longest sender name kept (whatsapp_events.sender_name). */
 export const SENDER_NAME_MAX = 100;
+/** Most characters of a tapped choice's label kept (Meta allows 20 for a button, 24 for a list row; the column 100). */
+export const TAP_TITLE_MAX = 100;
 
 /**
  * Checks `X-Hub-Signature-256` (`sha256=<hex HMAC-SHA256 of the raw body with the app secret>`), in constant time.
@@ -81,7 +85,7 @@ const field = (value: unknown, key: string): unknown =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined;
 
 /** The first `max` code points (the database counts characters, and a cut must not split a surrogate pair). */
-const truncateCodePoints = (text: string, max: number) =>
+export const truncateCodePoints = (text: string, max: number) =>
   [...text.slice(0, max * 2)].slice(0, max).join('');
 
 /**
@@ -105,6 +109,8 @@ export function parseInbound(body: unknown): InboundMessage[] {
         const type = str(field(message, 'type'), 40);
         if (!messageId || !waId || !type) continue;
         const interactive = field(message, 'interactive');
+        const tapped = field(interactive, 'button_reply') ?? field(interactive, 'list_reply');
+        const title = type === 'interactive' ? field(tapped, 'title') : null;
         const body =
           type === 'text'
             ? field(field(message, 'text'), 'body')
@@ -131,6 +137,10 @@ export function parseInbound(body: unknown): InboundMessage[] {
           sentAt:
             timestamp && /^\d+$/.test(timestamp)
               ? new Date(Number(timestamp) * 1000).toISOString()
+              : null,
+          title:
+            typeof title === 'string' && title.trim()
+              ? truncateCodePoints(title.trim(), TAP_TITLE_MAX)
               : null,
         });
       }

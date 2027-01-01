@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { POPULARITY_FLOOR } from '../../src/domain/discovery';
+import { POPULARITY_DAYS, POPULARITY_FLOOR } from '../../src/domain/discovery';
 import { toStoreSummaryDto, type StoreWithBrand } from '../../src/utils/serializers';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
@@ -136,20 +136,45 @@ describe('PATCH /api/stores/:storeId/profile: tags and location', () => {
 });
 
 describe('GET /api/stores: popularity', () => {
-  it('ranks stores by collected orders over the last week and never sends the count', async () => {
-    const today = new Date().toISOString().slice(0, 10);
-    await supabaseAdmin
-      .from('analytics_store_daily')
-      .insert([
-        { store_id: store.a, business_date: today, orders_collected: POPULARITY_FLOOR * 100 },
-        { store_id: store.b, business_date: today, orders_collected: POPULARITY_FLOOR - 1 },
-      ])
-      .throwOnError();
+  const daysAgo = (n: number) => {
+    const at = new Date();
+    at.setUTCDate(at.getUTCDate() - n);
+    return at.toISOString().slice(0, 10);
+  };
+  const half = POPULARITY_FLOOR / 2;
+  const setRows = async (
+    rows: { store_id: string; business_date: string; orders_collected: number }[],
+  ) => {
+    await supabaseAdmin.from('analytics_store_daily').delete().in('store_id', [store.a, store.b]);
+    await supabaseAdmin.from('analytics_store_daily').insert(rows).throwOnError();
+    // The bucket lives in the cached list; a profile write drops it (no write drops it for a rollup, by design).
     await profile(manager, { tags: ['cafe'] });
+  };
+
+  it('ranks stores by collected orders and never sends the count', async () => {
+    await setRows([
+      { store_id: store.a, business_date: daysAgo(0), orders_collected: POPULARITY_FLOOR * 100 },
+      { store_id: store.b, business_date: daysAgo(0), orders_collected: POPULARITY_FLOOR - 1 },
+    ]);
     const [a, b] = [await listed(store.a), await listed(store.b)];
     expect(a?.popularity).toBeGreaterThanOrEqual(1);
     expect(b?.popularity).toBe(0);
-    expect(JSON.stringify(a)).not.toContain(String(POPULARITY_FLOOR * 100));
+    expect(Object.values(a!)).not.toContain(POPULARITY_FLOOR * 100);
+  });
+
+  it('counts exactly seven business dates: today and the six before it', async () => {
+    // Half the floor today and half on the first day inside the window: at the floor.
+    await setRows([
+      { store_id: store.a, business_date: daysAgo(0), orders_collected: half },
+      { store_id: store.a, business_date: daysAgo(POPULARITY_DAYS - 1), orders_collected: half },
+    ]);
+    expect((await listed(store.a))?.popularity).toBeGreaterThanOrEqual(1);
+    // The day before that is outside: below the floor.
+    await setRows([
+      { store_id: store.a, business_date: daysAgo(0), orders_collected: half },
+      { store_id: store.a, business_date: daysAgo(POPULARITY_DAYS), orders_collected: half },
+    ]);
+    expect((await listed(store.a))?.popularity).toBe(0);
   });
 });
 
