@@ -17,8 +17,10 @@ import { readFavouriteCount, rememberFavouriteCount } from '../features/stores/f
 import { HomeHero } from '../features/stores/HomeHero';
 import { NearYouRow } from '../features/stores/NearYouRow';
 import { usePositionStore } from '../features/stores/positionStore';
+import { useGeolocation } from '../lib/useGeolocation';
 import {
   homeSections,
+  rankStores,
   reasonLine,
   searchStores,
   type RankedStore,
@@ -60,10 +62,25 @@ export function StoreListPage() {
       ? { position, radiusKm: discovery.radiusKm, weights: discovery.rankWeights }
       : undefined;
   const sections = homeSections(stores ?? [], favourites.storeIds, near);
+  // Held here, not in the row: the row moves when My restaurants appears, and must not forget a denial or an ask.
+  const geo = useGeolocation();
+  // Where focus goes once the control that was pressed is gone: Near you's heading, or the first card Show all drew.
+  // A ref, not state: the press itself re-renders (the position or Show all changes), and the effect after it focuses.
+  const focusAfter = useRef<'near' | 'more' | null>(null);
+  const nearHeading = useRef<HTMLHeadingElement>(null);
+  const mineList = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (focusAfter.current === 'near') nearHeading.current?.focus();
+    if (focusAfter.current === 'more') mineList.current?.querySelectorAll('a')[MINE_SHOWN]?.focus();
+    focusAfter.current = null;
+  });
   const nearRow = !!features.discovery && !matches && (stores ?? []).some((s) => s.location) && (
     <NearYouRow
+      geo={geo}
       radiusKm={discovery.radiusKm}
-      empty={!sections.some((section) => section.kind === 'near')}
+      // All stores, favourites too: a kept café in reach is in reach, though it is drawn in My restaurants.
+      empty={!!near && rankStores(stores ?? [], near).length === 0}
+      onLocated={() => (focusAfter.current = 'near')}
     />
   );
   const leading = sections.some((section) => section.kind !== 'area');
@@ -73,8 +90,17 @@ export function StoreListPage() {
   useEffect(() => {
     if (favourites.loaded && stores) rememberFavouriteCount(mineCount);
   }, [favourites.loaded, stores, mineCount]);
+  // A newly kept store may sort past the first three (closed ones sink): open the section so it never vanishes.
+  const hearts = {
+    ...favourites,
+    toggle: (storeId: string) => {
+      if (!favourites.storeIds.includes(storeId) && favourites.storeIds.length >= MINE_SHOWN)
+        setShowAll(true);
+      return favourites.toggle(storeId);
+    },
+  };
   const heart = (store: { id: string; name: string }) =>
-    favourites.on && <FavouriteButton store={store} favourites={favourites} />;
+    favourites.on && <FavouriteButton store={store} favourites={hearts} />;
   const held = holding > 0 && (
     <div className="mb-6" aria-busy aria-label="Loading My restaurants">
       <h2 className="eyebrow mb-3 text-muted">My restaurants</h2>
@@ -220,8 +246,16 @@ export function StoreListPage() {
                     }
                   >
                     <section className={g > 0 ? 'mt-6' : undefined}>
-                      {title && <h2 className="eyebrow mb-3 text-muted">{title}</h2>}
-                      <ul className="space-y-3">
+                      {title && (
+                        <h2
+                          ref={section.kind === 'near' ? nearHeading : undefined}
+                          tabIndex={section.kind === 'near' ? -1 : undefined}
+                          className="eyebrow mb-3 text-muted focus:outline-none"
+                        >
+                          {title}
+                        </h2>
+                      )}
+                      <ul ref={mine ? mineList : undefined} className="space-y-3">
                         {shown.map((store, i) => (
                           <li key={store.id}>
                             <StoreCard
@@ -240,7 +274,10 @@ export function StoreListPage() {
                           variant="secondary"
                           fullWidth
                           className="mt-3"
-                          onClick={() => setShowAll(true)}
+                          onClick={() => {
+                            setShowAll(true);
+                            focusAfter.current = 'more';
+                          }}
                         >
                           Show all ({section.stores.length})
                         </Button>

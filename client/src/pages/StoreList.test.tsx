@@ -339,6 +339,9 @@ describe('StoreListPage: Near you', () => {
     state.error = null;
     flags.discovery = true;
     useAuthStore.setState({ user: null, token: null });
+    favourites.fetchFavouriteStores
+      .mockReset()
+      .mockResolvedValue({ storeIds: [], suggestedStoreIds: [] });
     usePositionStore.setState({ position: null });
     answer = (ok) => ok({ coords: HERE } as GeolocationPosition);
     geo.getCurrentPosition.mockClear();
@@ -418,6 +421,30 @@ describe('StoreListPage: Near you', () => {
     expect(
       await screen.findByText('No restaurants with a location within 5 km of you.'),
     ).toBeInTheDocument();
+  });
+
+  it('never says nothing is in reach when the cafés in reach are all kept', async () => {
+    signIn();
+    favourites.fetchFavouriteStores.mockResolvedValue({
+      storeIds: ['a', 'b'],
+      suggestedStoreIds: [],
+    });
+    renderHome();
+    expect(await screen.findByRole('heading', { name: 'My restaurants' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Use my location' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Use my location' })).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/No restaurants with a location within/)).not.toBeInTheDocument();
+    // Both are drawn once, in My restaurants, and focus moved off the gone button onto the page.
+    expect(screen.getAllByText('Near Cafe')).toHaveLength(1);
+  });
+
+  it('moves focus to Near you once located', async () => {
+    renderHome();
+    fireEvent.click(screen.getByRole('button', { name: 'Use my location' }));
+    const heading = await screen.findByRole('heading', { name: 'Near you' });
+    await waitFor(() => expect(heading).toHaveFocus());
   });
 
   it('has no row with discovery off, or when no café has a location', () => {

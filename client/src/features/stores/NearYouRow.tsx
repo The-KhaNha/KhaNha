@@ -1,6 +1,6 @@
 import { LocateFixed } from 'lucide-react';
 import { Button } from '../../components/Button';
-import { useGeolocation } from '../../lib/useGeolocation';
+import type { useGeolocation } from '../../lib/useGeolocation';
 import { usePositionStore } from './positionStore';
 
 /**
@@ -8,8 +8,17 @@ import { usePositionStore } from './positionStore';
  * row says nothing unless no café is in reach. A denial is remembered by the browser, so the row explains how to allow
  * it and never asks again by itself.
  */
-export function NearYouRow({ radiusKm, empty }: { radiusKm: number; empty: boolean }) {
-  const { state, ask } = useGeolocation();
+export function NearYouRow({
+  geo: { state, ask },
+  radiusKm,
+  empty,
+  onLocated,
+}: {
+  geo: ReturnType<typeof useGeolocation>;
+  radiusKm: number;
+  empty: boolean;
+  onLocated?: () => void;
+}) {
   const position = usePositionStore((s) => s.position);
   const setPosition = usePositionStore((s) => s.setPosition);
   if (position && !empty) return null;
@@ -33,7 +42,12 @@ export function NearYouRow({ radiusKm, empty }: { radiusKm: number; empty: boole
           wrap
           loading={state.status === 'asking'}
           iconLeft={<LocateFixed className="h-4 w-4" aria-hidden />}
-          onClick={() => ask(setPosition)}
+          onClick={() =>
+            ask((found) => {
+              setPosition(found);
+              onLocated?.();
+            })
+          }
         >
           {retry ? 'Try again' : 'Use my location'}
         </Button>

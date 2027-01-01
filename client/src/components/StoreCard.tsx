@@ -86,7 +86,7 @@ export function StoreCard(props: StoreCardProps) {
         <Link
           to={to}
           // Wraps at large text: the rem-sized photo and chevron once squeezed the name to 0px at 200%.
-          className="flex min-h-11 min-w-0 flex-1 basis-0 flex-wrap items-center gap-3 rounded-tile p-3"
+          className="flex min-h-11 min-w-0 flex-1 basis-52 flex-wrap items-center gap-3 rounded-tile p-3"
         >
           <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-surface-2">
             {photo && (
@@ -112,7 +112,7 @@ export function StoreCard(props: StoreCardProps) {
             {tags.length > 0 && (
               <p className="mt-0.5 truncate text-caption text-muted">{tags.join(' · ')}</p>
             )}
-            {reason && <p className="mt-0.5 truncate text-caption font-semibold">{reason}</p>}
+            {reason && <p className="mt-0.5 text-caption font-semibold">{reason}</p>}
             <Rating rating={store.rating} className="mt-0.5" />
             <OpenPill
               state={store.openState}
