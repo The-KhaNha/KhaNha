@@ -1,5 +1,5 @@
 import { LocateFixed } from 'lucide-react';
-import { lazy, Suspense, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useId, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { chipClasses } from '../components/chipClasses';
@@ -197,7 +197,8 @@ function CuisineField({
   const known = tags.map((tag) => tag.id);
   const chosen = tagsOf(value).filter((id) => known.includes(id));
   return (
-    <fieldset>
+    // min-w-0: a fieldset keeps min-content width, which at 200% text runs past a 360px screen.
+    <fieldset className="min-w-0">
       <legend className="text-sm font-semibold">{t('Cuisine')}</legend>
       <p className="mt-0.5 text-xs text-muted">{t('Choose up to {count}.', { count: TAGS_MAX })}</p>
       <div className="mt-2 flex flex-wrap gap-2">
@@ -242,6 +243,8 @@ function LocationField({
 }) {
   const t = useT();
   const { state, ask } = useGeolocation();
+  const useHere = useRef<HTMLButtonElement>(null);
+  const errorId = useId();
   const failed =
     state.status === 'denied'
       ? tr('Location is blocked for this site. Allow it in your browser, or type the numbers.')
@@ -249,13 +252,15 @@ function LocationField({
         ? tr('We couldn’t find where you are. Try again, or type the numbers.')
         : null;
   return (
-    <fieldset className="space-y-3">
+    <fieldset className="min-w-0 space-y-3">
       <legend className="text-sm font-semibold">{t('Location')}</legend>
       <p className="mt-0.5 text-xs text-muted">
         {t('Customers who choose ‘Near you’ see how far you are.')}
       </p>
       <Button
+        ref={useHere}
         variant="secondary"
+        wrap
         loading={state.status === 'asking'}
         disabled={disabled}
         iconLeft={<LocateFixed className="h-4 w-4" aria-hidden />}
@@ -278,6 +283,8 @@ function LocationField({
           autoComplete="off"
           value={lat}
           disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           onChange={(e) => onChange({ lat: e.target.value })}
           className="min-w-0 flex-1 basis-32"
         />
@@ -287,12 +294,14 @@ function LocationField({
           autoComplete="off"
           value={lng}
           disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           onChange={(e) => onChange({ lng: e.target.value })}
           className="min-w-0 flex-1 basis-32"
         />
       </div>
       {error && (
-        <p role="alert" className="text-caption font-medium text-brand-700">
+        <p id={errorId} role="alert" className="text-caption font-medium text-brand-700">
           {t(error)}
         </p>
       )}
@@ -300,7 +309,11 @@ function LocationField({
         <Button
           variant="secondary"
           disabled={disabled}
-          onClick={() => onChange({ lat: '', lng: '' })}
+          onClick={() => {
+            onChange({ lat: '', lng: '' });
+            // This button goes with the numbers: keep the keyboard on the field.
+            useHere.current?.focus();
+          }}
         >
           {t('Remove location')}
         </Button>
