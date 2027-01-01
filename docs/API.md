@@ -467,8 +467,8 @@ endsOn, kind, opensAt, closesAt, label }] }`: `HH:MM` wall times in the store's 
   store, list and menu, which every review write drops ([Reviews](#reviews)).
 - **Discovery fields** (P12). Each row of `GET /stores` (`StoreSummaryDto`, not `StoreDto`) also has `tags` (at most
   3 ids from `/config`'s `discovery.tags`), `location` (`{ lat, lng }` to four decimals, about 11 m, or null) and
-  `popularity` (0–3). 0 is a store with fewer than 10 collected orders in business days from seven days ago (UTC date)
-  to today; the rest are ranked 1–3 by thirds among the listed stores, equal counts sharing a bucket. The count is
+  `popularity` (0–3). 0 is a store with fewer than 10 collected orders over seven business dates (today, by the UTC
+  date, and the six before it); the rest are ranked 1–3 by thirds among the listed stores, equal counts sharing a bucket. The count is
   never sent. It is computed inside the cached `stores:list` entry and no write invalidates it: it moves with the
   daily rollup ([ANALYTICS.md](ANALYTICS.md#popularity-bucket-public)). These fields are sent whether or not the
   `discovery` flag is on. Twenty rows stay under 8 KB gzipped (`server/test/api/store-discovery.test.ts`).

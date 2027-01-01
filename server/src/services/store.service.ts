@@ -136,8 +136,9 @@ export async function listStores(area?: string): Promise<StoreSummaryDto[]> {
  * the nightly rollup. Inside the list's cached entry: the figure moves once a day, so no write invalidates it.
  */
 async function storePopularity(ids: string[]): Promise<Map<string, PopularityBucket>> {
+  // Today and the six days before it: exactly POPULARITY_DAYS business dates (no later one exists yet).
   const since = new Date();
-  since.setUTCDate(since.getUTCDate() - POPULARITY_DAYS);
+  since.setUTCDate(since.getUTCDate() - (POPULARITY_DAYS - 1));
   const { data } = await supabaseAdmin
     .rpc('store_collected_counts', { p_store_ids: ids, p_since: since.toISOString().slice(0, 10) })
     .throwOnError();

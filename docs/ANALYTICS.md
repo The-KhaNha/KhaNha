@@ -101,8 +101,8 @@ Payments, refunds and gateway fees never touch `VENDOR_PAYABLE`: they move `GATE
 ## Popularity bucket (public)
 
 The first public figure derived from the rollups (P12). `store.service.listStores` sums `orders_collected` per listed
-store from `analytics_store_daily` (`store_collected_counts`), for business dates from seven days before today (UTC
-date) on, and `popularityBuckets` (`server/src/domain/discovery.ts`) turns the sums into 0–3: 0 under 10; the rest 1,
+store from `analytics_store_daily` (`store_collected_counts`), over seven business dates (today by the UTC date and
+the six before it), and `popularityBuckets` (`server/src/domain/discovery.ts`) turns the sums into 0–3: 0 under 10; the rest 1,
 2 or 3 by the third they sit in among the stores at or above 10. Only the bucket leaves the server
 ([API.md](API.md#get-stores-storesstoreref-storesstorerefmenu-storesstorerefhours)).
 
