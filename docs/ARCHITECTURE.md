@@ -1085,8 +1085,10 @@ sequenceDiagram
 P7-B.3b/3c (D11, D12). Every message to a café's number is the bot's, a second front door that never has rules of
 its own: it reads the menu the website serves and answers as the linked profile through the website's services.
 The website comes first and keeps coming back: the greeting is the café, its open state and an **Order on the
-website** link button, then **Message the café**, **Call** and **My orders**, then a list with **Order in WhatsApp**
-(`whatsapp_ordering`) and **Help**; every reply about ordering carries the website link.
+website** link button, then three buttons, **Message the café**, **Order here** (`whatsapp_ordering`; **Call** when
+it is off) and **My orders**, then a list with **Call** (when ordering took its button) and **Help**. Typed "menu",
+"order" or "food" opens the categories when ordering is on (the greeting otherwise; "hi" always greets). Every reply
+about ordering carries the website link.
 
 ```mermaid
 flowchart LR
@@ -1097,7 +1099,7 @@ flowchart LR
   B -->|Message the café| X{inbox on? own number?}
   X -->|inbox| I[chat STAFF: the staff chats page answers]
   X -->|own number| N[wa.me link to the café own number]
-  B -->|Order in WhatsApp| C[chat cart: items and quantities, no price]
+  B -->|Order here, or typed menu| C[chat cart: items and quantities, no price]
   C -->|Review and pay| H[cart_handoffs: one-time link, cart kept until opened]
   H -->|/cart#handoff=| Web[the website claims it, prices and takes the order]
   Web -->|Get updates on WhatsApp| K[link_whatsapp_from_order or a link code]
