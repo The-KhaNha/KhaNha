@@ -802,8 +802,15 @@ const hi: Record<string, string> = {
   'No chats yet': 'अभी कोई चैट नहीं',
   'The customer is with the bot. You can reply once they tap Message the café.':
     'ग्राहक बॉट से बात कर रहे हैं। जब वे Message the café दबाएँगे, तब आप जवाब दे सकेंगे।',
-  'When a customer taps “Message the café” on WhatsApp, their chat shows here.':
-    'जब कोई ग्राहक व्हाट्सऐप पर “कैफ़े को मैसेज करें” दबाता है, तो उसकी चैट यहाँ दिखती है।',
+  'When a customer writes to the café on WhatsApp, their chat shows here.':
+    'जब कोई ग्राहक व्हाट्सऐप पर कैफ़े को लिखता है, तो उसकी चैट यहाँ दिखती है।',
+  Sticker: 'स्टिकर',
+  'Voice message': 'वॉइस मैसेज',
+  Video: 'वीडियो',
+  Document: 'दस्तावेज़',
+  Location: 'लोकेशन',
+  'Contact card': 'कॉन्टैक्ट कार्ड',
+  Message: 'मैसेज',
   Chats: 'चैट',
   'Order {token}': 'ऑर्डर {token}',
   'All chats': 'सभी चैट',

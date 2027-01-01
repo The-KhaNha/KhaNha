@@ -3,6 +3,7 @@
 // the store's inbox, whose routes are the store's alone, and a staff reply leaves from the café's number inside the 24
 // hours. Loads its own app whose logger keeps every line, so the last test can check no number, id, name or text
 // reached one.
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import type { DomainEvent } from '../../src/jobs/runner';
 import { supabaseAdmin } from '../../src/utils/supabase';
@@ -202,12 +203,46 @@ describe("the chat page's history (P16 PR 04)", () => {
     expect((page.body.chats as { id: string }[]).map((c) => c.id)).not.toContain(top.id);
   });
 
+  it('keeps a chat the staff have on the first page, behind a full page of newer bot chats', async () => {
+    const { chat } = await handedOver();
+    // In the past, so the chats later tests make stay on top: the staff's chat an hour ago, 100 bot chats since.
+    await supabaseAdmin
+      .from('whatsapp_chats')
+      .update({ last_inbound_at: new Date(Date.now() - 60 * 60_000).toISOString() })
+      .eq('id', chat.id)
+      .throwOnError();
+    const since = new Date(Date.now() - 30 * 60_000).toISOString();
+    await supabaseAdmin
+      .from('whatsapp_chats')
+      .insert(
+        Array.from({ length: 100 }, () => ({
+          store_id: store.a,
+          wa_id: sender(),
+          last_inbound_at: since,
+        })),
+      )
+      .throwOnError();
+    const list = await request(server).get(`/api/stores/${store.a}/chats`).set(as(staffA));
+    expect(list.status).toBe(200);
+    const listed = (list.body.chats as { id: string; mode: string }[]).find(
+      (c) => c.id === chat.id,
+    );
+    expect(listed?.mode).toBe('STAFF');
+    expect(list.body.nextCursor).not.toBeNull();
+  });
+
   it('refuses a cursor or a time that is not one', async () => {
     const bad = await request(server)
       .get(`/api/stores/${store.a}/chats`)
       .query({ before: 'yesterday' })
       .set(as(staffA));
     expectError(bad, 400, 'VALIDATION_ERROR');
+    // The right shape with an impossible time is refused here, not by the database (a 500).
+    const impossible = await request(server)
+      .get(`/api/stores/${store.a}/chats`)
+      .query({ before: `2027-99-99T99:99:99Z_${randomUUID()}` })
+      .set(as(staffA));
+    expectError(impossible, 400, 'VALIDATION_ERROR');
     const chat = (await handedOver()).chat;
     const badTime = await request(server)
       .get(`/api/stores/${store.a}/chats/${chat.id}/messages`)

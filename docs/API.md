@@ -2261,7 +2261,10 @@ named by `customerName` (WhatsApp's profile name) and the order's pickup token.
   `inbox` is false (`chats` empty, `nextCursor` null) unless `whatsapp_chat` is on, the store's number is `LIVE` and
   `whatsappInboxEnabled`; the board shows its WhatsApp tab only while it is true. Every chat of the store, whatever its
   `mode`, the customer's latest message first, 100 a page. `nextCursor` (`<ISO time>_<uuid>`) is null on the last page;
-  pass it as `before` for the next one. A malformed `before` is 400 `VALIDATION_ERROR`.
+  pass it as `before` for the next one. A malformed `before`, or one whose time is not a real time, is 400
+  `VALIDATION_ERROR`. The first page also carries every chat the staff have (`mode: STAFF`), so one waiting for an
+  answer never falls past a page of newer bot chats; a later page may list one of them again, so keep one per `id`.
+  `lastMessage.body` is the start of the message (120 characters); a `kind: other` message's body is the WhatsApp type.
   `WhatsAppChatDto`: `{ id, customerName, orderId, orderToken, mode, lastInboundAt, handedOverAt, windowClosesAt,
 lastMessage }` (client: `WhatsAppChat`); `windowClosesAt` is 24 hours after `lastInboundAt`. `lastMessage` is the
   newest message, `{ body, at, direction, fromBot, kind }`, or null when none is kept (always null in the thread's

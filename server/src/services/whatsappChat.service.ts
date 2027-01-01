@@ -328,17 +328,6 @@ function changes(chatRow: ChatRow, turn: BotTurn): Partial<ChatRow> {
   return update;
 }
 
-/** How the history labels a message kind it does not show (P16: photos are PR 06). */
-const KIND_LABELS: Record<string, string> = {
-  image: 'Photo',
-  sticker: 'Sticker',
-  audio: 'Voice message',
-  video: 'Video',
-  document: 'Document',
-  location: 'Location',
-  contacts: 'Contact card',
-};
-
 /** One message of a turn for the chat page's history (apply_chat_turn `p_transcript`). */
 interface TranscriptLine {
   direction: 'IN' | 'OUT';
@@ -374,7 +363,8 @@ function transcript(row: InboundRow, inbox: string[], replies: BotReply[]): Tran
     else
       lines.push({
         direction: 'IN',
-        body: KIND_LABELS[row.type] ?? 'Message',
+        // The WhatsApp type (`image`, `audio`, …): the client names it in the staff's language (photos: PR 06).
+        body: row.type,
         kind: 'other',
         fromBot: false,
       });
@@ -550,16 +540,30 @@ export async function listChats(
   const store = await chatStore(storeId);
   if (!store?.whatsapp_inbox_enabled) return { inbox: false, chats: [], nextCursor: null };
   const cut = before?.lastIndexOf('_') ?? -1;
-  const { data } = await supabaseAdmin
-    .rpc('list_store_chats', {
-      p_store_id: storeId,
-      ...(before &&
-        cut > 0 && { p_before_at: before.slice(0, cut), p_before_id: before.slice(cut + 1) }),
-      p_limit: CHATS_MAX,
-    })
-    .throwOnError();
-  const tokens = await orderTokens(data, storeId);
-  const chats = data.map((row) =>
+  const [{ data }, { data: withStaff }] = await Promise.all([
+    supabaseAdmin
+      .rpc('list_store_chats', {
+        p_store_id: storeId,
+        ...(before &&
+          cut > 0 && { p_before_at: before.slice(0, cut), p_before_id: before.slice(cut + 1) }),
+        p_limit: CHATS_MAX,
+      })
+      .throwOnError(),
+    // The first page also carries every chat the staff have, so a customer waiting for an answer never falls past a
+    // page of busier bot chats. A later page may list one of them again: the client keeps one by id.
+    before
+      ? Promise.resolve({ data: [] })
+      : supabaseAdmin
+          .rpc('list_store_chats', { p_store_id: storeId, p_limit: CHATS_MAX, p_mode: 'STAFF' })
+          .throwOnError(),
+  ]);
+  const page = [...data];
+  for (const row of withStaff) if (!page.some((chat) => chat.id === row.id)) page.push(row);
+  page.sort(
+    (a, b) => b.last_inbound_at.localeCompare(a.last_inbound_at) || b.id.localeCompare(a.id),
+  );
+  const tokens = await orderTokens(page, storeId);
+  const chats = page.map((row) =>
     toChatDto(
       row,
       tokens,

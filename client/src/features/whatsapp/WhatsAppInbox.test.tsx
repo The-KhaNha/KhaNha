@@ -127,7 +127,12 @@ describe('WhatsAppInbox', () => {
     const withBot = chat({ mode: 'BOT', handedOverAt: null });
     thread.current.data = {
       chat: withBot,
-      messages: [message('menu'), { ...message('Welcome to Campus Cafe', 'OUT'), fromBot: true }],
+      messages: [
+        message('menu'),
+        { ...message('Welcome to Campus Cafe', 'OUT'), fromBot: true },
+        // A kind the history names (its body is the WhatsApp type), never the raw type.
+        { ...message('audio'), kind: 'other' },
+      ],
     };
     render(
       <WhatsAppInbox
@@ -139,6 +144,8 @@ describe('WhatsAppInbox', () => {
     fireEvent.click(screen.getByRole('button', { name: /Asha/ }));
     expect(screen.getByText('Bot')).toBeInTheDocument();
     expect(screen.getByText('Welcome to Campus Cafe')).toBeInTheDocument();
+    expect(screen.getByText('Voice message')).toBeInTheDocument();
+    expect(screen.queryByText('audio')).not.toBeInTheDocument();
     // Never handed over: not "went back to the bot", but when a reply becomes possible.
     expect(screen.getByRole('status')).toHaveTextContent(
       'The customer is with the bot. You can reply once they tap Message the café.',

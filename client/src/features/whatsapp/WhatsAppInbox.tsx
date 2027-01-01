@@ -26,9 +26,31 @@ const chatName = (chat: WhatsAppChat, t: ReturnType<typeof useT>) =>
   chat.customerName ?? t('WhatsApp customer');
 const windowClosed = (chat: WhatsAppChat, now: number) => Date.parse(chat.windowClosesAt) <= now;
 
+/** A message kind the history shows as a label (its body is the WhatsApp type), in the staff's language. */
+function otherLabel(type: string, t: ReturnType<typeof useT>): string {
+  switch (type) {
+    case 'image':
+      return t('Photo');
+    case 'sticker':
+      return t('Sticker');
+    case 'audio':
+      return t('Voice message');
+    case 'video':
+      return t('Video');
+    case 'document':
+      return t('Document');
+    case 'location':
+      return t('Location');
+    case 'contacts':
+      return t('Contact card');
+    default:
+      return t('Message');
+  }
+}
+
 /**
- * The board's WhatsApp tab (P7-B.3b): the chats a customer handed to the café with "Message the café", one thread at
- * a time, a reply box that says when WhatsApp's 24 hours have closed, and "Hand back to the bot". Customers' words
+ * The board's WhatsApp tab (P7-B.3b): every chat of the café since P16 (the bot's marked "With the bot"), one thread
+ * at a time, a reply box that says when WhatsApp's 24 hours have closed, and "Hand back to the bot". Customers' words
  * render as text, never HTML. A lazy chunk: the board loads it only when the tab is opened.
  */
 export default function WhatsAppInbox({
@@ -92,9 +114,7 @@ export default function WhatsAppInbox({
           icon={MessageCircle}
           tone="neutral"
           title={t('No chats yet')}
-          description={t(
-            'When a customer taps “Message the café” on WhatsApp, their chat shows here.',
-          )}
+          description={t('When a customer writes to the café on WhatsApp, their chat shows here.')}
         />
       </div>
     );
@@ -284,7 +304,11 @@ function Thread({
                 )}
               >
                 {m.fromBot && <span className="block text-caption font-semibold">{t('Bot')}</span>}
-                {m.body}
+                {m.kind === 'other' ? (
+                  <span className="italic">{otherLabel(m.body, t)}</span>
+                ) : (
+                  m.body
+                )}
                 <TimeText iso={m.createdAt} className="mt-1 block text-caption text-muted" />
                 {m.pending && (
                   <span className="block text-caption text-muted">{t('Not confirmed')}</span>

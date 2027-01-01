@@ -4002,6 +4002,7 @@ export type Database = {
           p_before_at?: string;
           p_before_id?: string;
           p_limit?: number;
+          p_mode?: string;
           p_store_id: string;
         };
         Returns: {

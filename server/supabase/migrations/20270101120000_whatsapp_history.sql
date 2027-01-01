@@ -6,7 +6,8 @@
 -- The label of a tapped button or list row (Meta's `title`), shown in the history; the id stays the body.
 alter table public.whatsapp_events add column title text check (char_length(title) <= 100);
 
--- `tap`: a choice the customer tapped; `other`: a message kind the history shows as a label (a photo, a voice note).
+-- `tap`: a choice the customer tapped (its label); `other`: a message kind shown as a label, its body the WhatsApp
+-- type (`image`, `audio`, …) the client names in the staff's language.
 alter table public.whatsapp_messages
   add column kind text not null default 'text' check (kind in ('text', 'tap', 'other')),
   add column from_bot boolean not null default false;
@@ -150,13 +151,15 @@ revoke execute on function public.apply_chat_turn(uuid, uuid, integer, jsonb, te
   from public, anon, authenticated;
 grant execute on function public.apply_chat_turn(uuid, uuid, integer, jsonb, text[], jsonb, jsonb) to service_role;
 
--- The chat page's list: a store's chats, the customer's latest message first, each with its newest message for the
--- preview, one page at a time (keyset on last_inbound_at, id). Never the customer's number.
+-- The chat page's list: a store's chats, the customer's latest message first, each with the start of its newest
+-- message for the preview, one page at a time (keyset on last_inbound_at, id); `p_mode` narrows it (the first page
+-- adds every chat the staff have, so none falls past the page). Never the customer's number.
 create function public.list_store_chats(
   p_store_id uuid,
   p_before_at timestamptz default null,
   p_before_id uuid default null,
-  p_limit integer default 100
+  p_limit integer default 100,
+  p_mode text default null
 )
 returns table (
   id uuid,
@@ -176,7 +179,7 @@ stable
 set search_path = ''
 as $$
   select c.id, c.customer_name, c.order_id, c.mode, c.last_inbound_at, c.handed_over_at,
-         m.body, m.created_at, m.direction, m.from_bot, m.kind
+         left(m.body, 120), m.created_at, m.direction, m.from_bot, m.kind
     from public.whatsapp_chats c
     left join lateral (
       select w.body, w.created_at, w.direction, w.from_bot, w.kind
@@ -186,10 +189,12 @@ as $$
        limit 1
     ) m on true
    where c.store_id = p_store_id
+     and (p_mode is null or c.mode = p_mode)
      and (p_before_at is null or (c.last_inbound_at, c.id) < (p_before_at, p_before_id))
    order by c.last_inbound_at desc, c.id desc
    limit least(greatest(coalesce(p_limit, 100), 1), 100);
 $$;
 
-revoke execute on function public.list_store_chats(uuid, timestamptz, uuid, integer) from public, anon, authenticated;
-grant execute on function public.list_store_chats(uuid, timestamptz, uuid, integer) to service_role;
+revoke execute on function public.list_store_chats(uuid, timestamptz, uuid, integer, text)
+  from public, anon, authenticated;
+grant execute on function public.list_store_chats(uuid, timestamptz, uuid, integer, text) to service_role;

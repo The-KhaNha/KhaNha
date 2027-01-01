@@ -1111,7 +1111,9 @@ the jobs side is [JOBS.md](JOBS.md#whatsapp), the routes [API.md](API.md#whatsap
 
 **History (P16).** Every turn saves its messages in the turn's own transaction: the customer's (a tap as the label
 they saw) and the bot's replies. The café reads every chat, whatever its mode, and replies only to one handed to it
-([SCHEMA.md](SCHEMA.md#whatsapp_messages)). Kept 90 days.
+([SCHEMA.md](SCHEMA.md#whatsapp_messages)). Kept 90 days. Not kept: `LINK` and `STOP` and their answers, which the
+worker handles before the bot's turn. The list's first page also carries every chat the staff have, so one waiting for
+an answer never falls past a page of newer bot chats.
 
 **The cart handoff (P7-B PR 26).** "Review and pay" with ordering on and a non-empty cart saves the cart to
 `cart_handoffs` in the turn's own transaction and sends the link; the chat keeps its cart. The website claims it once,

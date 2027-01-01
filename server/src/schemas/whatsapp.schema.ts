@@ -77,7 +77,19 @@ const CHAT_CURSOR =
 
 /** GET /api/stores/:storeId/chats: the page after `before` (the previous page's nextCursor); none is the newest. */
 export const chatListQuerySchema = z
-  .object({ before: z.string().regex(CHAT_CURSOR, 'before is not a valid cursor.').optional() })
+  .object({
+    before: z
+      .string()
+      .regex(CHAT_CURSOR, 'before is not a valid cursor.')
+      // The shape alone lets "2027-99-99" through to the database, which refuses it with a 500.
+      .refine(
+        (cursor) =>
+          z.iso.datetime({ offset: true }).safeParse(cursor.slice(0, cursor.lastIndexOf('_')))
+            .success,
+        'before is not a valid cursor.',
+      )
+      .optional(),
+  })
   .strict();
 export type ChatListQuery = z.infer<typeof chatListQuerySchema>;
 

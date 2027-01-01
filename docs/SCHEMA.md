@@ -2370,10 +2370,12 @@ IST). P0001 messages: none.
   [`cart_handoffs`](#cart_handoffs) row holding the cart as locked, so a `STALE` turn leaves none. It leaves the chat's
   cart as it is (the claim empties it), and a new handoff or a turn that changes the cart sets `expires_at` to now on
   the chat's unread handoffs.
-- `list_store_chats(p_store_id, p_before_at default null, p_before_id default null, p_limit default 100)` (P16 PR 04)
-  returns the store's chats of every mode, latest `last_inbound_at` first, each with its newest message (`last_body`,
-  `last_at`, `last_direction`, `last_from_bot`, `last_kind`; null when none is kept). Keyset on
-  `(last_inbound_at, id)`; `p_limit` is held to 1–100. It never returns `wa_id`.
+- `list_store_chats(p_store_id, p_before_at default null, p_before_id default null, p_limit default 100, p_mode
+default null)` (P16 PR 04) returns the store's chats, of every mode or of `p_mode` only, latest `last_inbound_at`
+  first, each with the first 120 characters of its newest message (`last_body`, `last_at`, `last_direction`,
+  `last_from_bot`, `last_kind`; null when none is kept). Keyset on `(last_inbound_at, id)`; `p_limit` is held to 1–100.
+  It never returns `wa_id`. A message of `kind` `other` keeps the WhatsApp type (`image`, `audio`, …) as its body; the
+  client names it.
 - `confirm_chat_reply(p_message_id, p_at default now())` records a sent staff reply: `pending` off and the chat's
   `last_staff_reply_at`, in one transaction. Idempotent.
 - Trigger `stores_inbox_off` (`release_chats_on_inbox_off()`): `whatsapp_inbox_enabled` switched off hands the store's
