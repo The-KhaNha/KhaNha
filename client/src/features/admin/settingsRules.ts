@@ -6,7 +6,14 @@ import { VALIDATION } from '../config/fallbacks';
 export type SettingKey = Exclude<keyof SiteSettings, 'updatedAt'>;
 
 export type SettingGroup =
-  'ordering' | 'cancellation' | 'complaints' | 'banner' | 'whatsapp' | 'legal' | 'app-health';
+  | 'ordering'
+  | 'cancellation'
+  | 'complaints'
+  | 'banner'
+  | 'discovery'
+  | 'whatsapp'
+  | 'legal'
+  | 'app-health';
 
 /** The group list of `/admin/settings`, in the order shown; each is a form of its own. */
 export const SETTING_GROUPS: readonly { id: SettingGroup; label: string }[] = [
@@ -14,6 +21,7 @@ export const SETTING_GROUPS: readonly { id: SettingGroup; label: string }[] = [
   { id: 'cancellation', label: 'Cancellation and commission' },
   { id: 'complaints', label: 'Complaints' },
   { id: 'banner', label: 'Banner' },
+  { id: 'discovery', label: 'Discovery' },
   { id: 'whatsapp', label: 'WhatsApp' },
   { id: 'legal', label: 'Legal and contact' },
   { id: 'app-health', label: 'App health' },
@@ -311,6 +319,46 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     min: 0,
     max: 100,
   },
+  discoveryRadiusKm: {
+    group: 'discovery',
+    kind: 'integer',
+    label: 'Near you: distance (km)',
+    hint: 'How far from a customer a café can be and still show under "Near you"',
+    min: 1,
+    max: 50,
+  },
+  storeRankWeightDistance: {
+    group: 'discovery',
+    kind: 'integer',
+    label: 'Near you: weight of distance (%)',
+    hint: 'How much being close counts when ordering "Near you". The three weights must add up to 100',
+    min: 0,
+    max: 100,
+  },
+  storeRankWeightRating: {
+    group: 'discovery',
+    kind: 'integer',
+    label: 'Near you: weight of rating (%)',
+    hint: "How much a café's stars count. The three weights must add up to 100",
+    min: 0,
+    max: 100,
+  },
+  storeRankWeightPopularity: {
+    group: 'discovery',
+    kind: 'integer',
+    label: 'Near you: weight of popularity (%)',
+    hint: "How much last week's collected orders count. The three weights must add up to 100",
+    min: 0,
+    max: 100,
+  },
+  maxFavouriteStores: {
+    group: 'discovery',
+    kind: 'integer',
+    label: 'My restaurants: places per customer',
+    hint: 'The most cafés one customer can keep in My restaurants',
+    min: 1,
+    max: 200,
+  },
   minClientVersion: {
     group: 'app-health',
     kind: 'semver',
@@ -318,6 +366,18 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     hint: 'Anyone on an older version of the app is asked to refresh the page. 0.0.0 asks nobody. Change it only when a developer asks you to',
   },
 };
+
+export const RANK_WEIGHTS = [
+  'storeRankWeightDistance',
+  'storeRankWeightRating',
+  'storeRankWeightPopularity',
+] as const satisfies readonly SettingKey[];
+
+/** The weights' own rule (site_settings_store_rank_weights_sum), shown on the last of them; null when they add up. */
+export function rankWeightsError(draft: SettingsDraft): string | null {
+  const sum = RANK_WEIGHTS.reduce((total, key) => total + Number(draft[key]), 0);
+  return sum === 100 ? null : `The three weights add up to ${sum}; make them 100.`;
+}
 
 export const SETTING_KEYS = Object.keys(SETTING_FIELDS) as SettingKey[];
 
@@ -342,6 +402,7 @@ const GROUP_SUMMARIES: Record<SettingGroup, (s: SiteSettings) => string[]> = {
     `review after ${s.complaintReviewLimit}`,
   ],
   banner: (s) => [`${s.maxBannerSlides} slides`, `new for ${s.newItemDays} days`],
+  discovery: (s) => [`Near you ${s.discoveryRadiusKm} km`, `${s.maxFavouriteStores} places kept`],
   whatsapp: (s) => [`${s.whatsappMonthlyTemplateCap} messages a month`],
   legal: (s) => [
     s.grievanceOfficerName || 'No grievance officer',
@@ -413,5 +474,8 @@ export function changedSettings(
     const value = kind === 'integer' || kind === 'decimal' ? Number(draft[key]) : draft[key].trim();
     if (value !== (saved[key] ?? '')) changes[key] = value;
   }
+  // The server takes the three ranking weights together only (their sum is checked), so one changed sends all three.
+  if (RANK_WEIGHTS.some((key) => key in changes))
+    for (const key of RANK_WEIGHTS) changes[key] = Number(draft[key]);
   return changes as Partial<Pick<SiteSettings, SettingKey>>;
 }

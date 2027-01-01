@@ -85,6 +85,9 @@ describe('GET /api/stores', () => {
         'slug',
         'tagline',
         'rating',
+        'tags',
+        'location',
+        'popularity',
       ].sort(),
     );
   });

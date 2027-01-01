@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } fro
 import { useParams } from 'react-router-dom';
 import {
   Check,
+  Compass,
   Image,
   MessageCircle,
   MessageSquareWarning,
@@ -30,6 +31,7 @@ import {
   groupSummary,
   settingHint,
   toDraft,
+  rankWeightsError,
   validateSetting,
   type SettingGroup,
   type SettingKey,
@@ -45,6 +47,7 @@ const GROUP_ICONS: Record<SettingGroup, typeof Check> = {
   cancellation: Percent,
   complaints: MessageSquareWarning,
   banner: Image,
+  discovery: Compass,
   whatsapp: MessageCircle,
   legal: Scale,
   'app-health': Smartphone,
@@ -191,9 +194,11 @@ function SettingsForm({
     if (justSaved) savedRef.current?.focus();
   }, [justSaved]);
 
-  const fieldErrors = Object.fromEntries(
+  const fieldErrors: Partial<Record<SettingKey, string | null>> = Object.fromEntries(
     keys.map((key) => [key, validateSetting(key, draft[key])]),
   );
+  if (keys.includes('storeRankWeightPopularity') && !fieldErrors.storeRankWeightPopularity)
+    fieldErrors.storeRankWeightPopularity = rankWeightsError(draft);
   const valid = keys.every((key) => fieldErrors[key] === null);
   const changes = valid ? changedSettings(settings, draft, keys) : {};
   const dirty = Object.keys(changes).length > 0;

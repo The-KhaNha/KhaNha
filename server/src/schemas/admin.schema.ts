@@ -51,6 +51,11 @@ export const updateSettingsSchema = z
     pickupReminderMinutes: integer('Pre-order pickup reminder', 5, 240).optional(),
     whatsappMonthlyTemplateCap: integer('WhatsApp messages a month', 0, 1_000_000).optional(),
     maxPendingCheckouts: integer('Unpaid checkouts per customer', 1, 50).optional(),
+    discoveryRadiusKm: integer('Near you radius', 1, 50).optional(),
+    storeRankWeightDistance: integer('Distance weight', 0, 100).optional(),
+    storeRankWeightRating: integer('Rating weight', 0, 100).optional(),
+    storeRankWeightPopularity: integer('Popularity weight', 0, 100).optional(),
+    maxFavouriteStores: integer('Stores in My restaurants', 1, 200).optional(),
     maxActiveAnnouncements: integer('Posted slides per store', 1, 10).optional(),
     maxBannerSlides: integer('Slides on a banner', 1, 8).optional(),
     newItemDays: integer('New item days', 1, 30).optional(),
@@ -80,7 +85,14 @@ export const updateSettingsSchema = z
   })
   .refine((input) => Object.values(input).some((value) => value !== undefined), {
     message: 'Send at least one setting to change.',
-  });
+  })
+  // site_settings_store_rank_weights_sum: the three change together, or the check would refuse a lone one.
+  .refine(
+    ({ storeRankWeightDistance: d, storeRankWeightRating: r, storeRankWeightPopularity: p }) =>
+      [d, r, p].every((w) => w === undefined) ||
+      (d !== undefined && r !== undefined && p !== undefined && d + r + p === 100),
+    { message: 'Send the three ranking weights together, adding up to 100.' },
+  );
 
 export type UpdateSettingsInput = z.infer<typeof updateSettingsSchema>;
 

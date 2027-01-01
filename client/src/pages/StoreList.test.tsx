@@ -16,6 +16,9 @@ const summary = (id: string, name: string, area: string | null): StoreSummary =>
   nextChangeAt: null,
   openLabel: null,
   rating: null,
+  tags: [],
+  location: null,
+  popularity: 0,
 });
 const state = vi.hoisted(() => ({
   stores: null as StoreSummary[] | null,

@@ -5376,8 +5376,9 @@ and their own "My restaurants" list that they add to and remove from. **Items:**
 list on `/`), P7.5 (ratings) and P7.1 (popularity); search and favourites can start right after P2. **Size:** M.
 **Flag:** `discovery`.
 
-> **How it is built:** [P12_DISCOVERY.md](P12_DISCOVERY.md), six PRs straight into `dev` (planned 31 December 2026;
-> the user has not reviewed it, and nothing is built). The plan adds the fields search and ranking need to the one
+> **How it is built:** [P12_DISCOVERY.md](P12_DISCOVERY.md), its six planned PRs built as three straight into `dev`
+> (from 1 January 2027, at the user's request; its "Where P12 differs from the roadmap" table overrides this section's
+> text where they disagree). The plan adds the fields search and ranking need to the one
 > public store list in a single PR, keeps tags to a fixed list, holds the three weights as percentages, and draws My
 > restaurants as a section of the same cards. The full list is the plan's
 > [Where P12 differs from the roadmap](P12_DISCOVERY.md#where-p12-differs-from-the-roadmap). Where the plan and this
