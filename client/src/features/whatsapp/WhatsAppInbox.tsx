@@ -26,9 +26,31 @@ const chatName = (chat: WhatsAppChat, t: ReturnType<typeof useT>) =>
   chat.customerName ?? t('WhatsApp customer');
 const windowClosed = (chat: WhatsAppChat, now: number) => Date.parse(chat.windowClosesAt) <= now;
 
+/** A message kind the history shows as a label (its body is the WhatsApp type), in the staff's language. */
+function otherLabel(type: string, t: ReturnType<typeof useT>): string {
+  switch (type) {
+    case 'image':
+      return t('Photo');
+    case 'sticker':
+      return t('Sticker');
+    case 'audio':
+      return t('Voice message');
+    case 'video':
+      return t('Video');
+    case 'document':
+      return t('Document');
+    case 'location':
+      return t('Location');
+    case 'contacts':
+      return t('Contact card');
+    default:
+      return t('Message');
+  }
+}
+
 /**
- * The board's WhatsApp tab (P7-B.3b): the chats a customer handed to the café with "Message the café", one thread at
- * a time, a reply box that says when WhatsApp's 24 hours have closed, and "Hand back to the bot". Customers' words
+ * The board's WhatsApp tab (P7-B.3b): every chat of the café since P16 (the bot's marked "With the bot"), one thread
+ * at a time, a reply box that says when WhatsApp's 24 hours have closed, and "Hand back to the bot". Customers' words
  * render as text, never HTML. A lazy chunk: the board loads it only when the tab is opened.
  */
 export default function WhatsAppInbox({
@@ -91,10 +113,8 @@ export default function WhatsAppInbox({
         <EmptyState
           icon={MessageCircle}
           tone="neutral"
-          title={t('No one is waiting')}
-          description={t(
-            'When a customer taps “Message the café” on WhatsApp, their chat shows here.',
-          )}
+          title={t('No chats yet')}
+          description={t('When a customer writes to the café on WhatsApp, their chat shows here.')}
         />
       </div>
     );
@@ -116,10 +136,16 @@ export default function WhatsAppInbox({
                   {chat.orderToken && ` · ${t('Order {token}', { token: chat.orderToken })}`}
                 </span>
               </span>
-              {windowClosed(chat, now) && (
+              {chat.mode === 'BOT' ? (
                 <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-caption text-muted">
-                  {t('Closed')}
+                  {t('With the bot')}
                 </span>
+              ) : (
+                windowClosed(chat, now) && (
+                  <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-caption text-muted">
+                    {t('Closed')}
+                  </span>
+                )
               )}
             </button>
           </li>
@@ -270,10 +296,19 @@ function Thread({
                 key={m.id}
                 className={cn(
                   'max-w-[85%] whitespace-pre-wrap break-words rounded-card px-3 py-2 text-body',
-                  m.direction === 'IN' ? 'bg-surface-2' : 'ml-auto bg-brand-50',
+                  m.direction === 'IN'
+                    ? 'bg-surface-2'
+                    : m.fromBot
+                      ? 'ml-auto bg-surface-2 text-muted'
+                      : 'ml-auto bg-brand-50',
                 )}
               >
-                {m.body}
+                {m.fromBot && <span className="block text-caption font-semibold">{t('Bot')}</span>}
+                {m.kind === 'other' ? (
+                  <span className="italic">{otherLabel(m.body, t)}</span>
+                ) : (
+                  m.body
+                )}
                 <TimeText iso={m.createdAt} className="mt-1 block text-caption text-muted" />
                 {m.pending && (
                   <span className="block text-caption text-muted">{t('Not confirmed')}</span>
@@ -286,7 +321,9 @@ function Thread({
       <form onSubmit={send} className="mt-4 space-y-2" noValidate>
         {gone ? (
           <p role="status" className="text-caption font-semibold text-gold-700">
-            {t('This chat went back to the bot.')}
+            {inbox && !current.handedOverAt
+              ? t('The customer is with the bot. You can reply once they tap Message the café.')
+              : t('This chat went back to the bot.')}
           </p>
         ) : (
           closed && (

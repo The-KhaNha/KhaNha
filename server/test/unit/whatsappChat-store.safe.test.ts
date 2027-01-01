@@ -24,7 +24,7 @@ const STORE = '00000000-0000-4000-8000-000000000001';
 describe('listChats', () => {
   it('answers inbox off for a store that is not there', async () => {
     getStoreById.mockRejectedValueOnce(notFound('Store not found.'));
-    await expect(listChats(STORE)).resolves.toEqual({ inbox: false, chats: [] });
+    await expect(listChats(STORE)).resolves.toEqual({ inbox: false, chats: [], nextCursor: null });
   });
 
   it('throws when the store could not be read', async () => {

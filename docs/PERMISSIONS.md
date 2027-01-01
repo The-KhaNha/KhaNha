@@ -327,7 +327,8 @@ links the chat only when the account's phone is already verified and is the numb
 link links nobody.
 
 `chat.reply` (STAFF, MANAGER, OWNER; P7-B.3b) guards the store's WhatsApp inbox, `/api/stores/:storeId/chats` and its
-messages, reply and release ([API.md](API.md#whatsapp)): whoever is at the counter answers. ADMIN has no store power
+messages, reply and release ([API.md](API.md#whatsapp)): whoever is at the counter reads every chat of the store, the
+bot's too, and answers those handed over. ADMIN has no store power
 here either. A customer's number and WhatsApp id never reach a browser, staff included. The café's own WhatsApp
 number is `store.profile` and the inbox switch `settings.edit` (MANAGER, OWNER).
 

@@ -2,6 +2,12 @@
 
 All notable changes to the API server (`server/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.14.0 — 2027-01-01
+
+- My restaurants and the data for restaurant discovery: cuisine tags, a café's location and a popularity rank on the store list, favourite stores for each account, and their site settings (P12)
+- The café's WhatsApp chats keep their whole history: the bot's replies and the choices a customer tapped are saved, and the chat list shows every chat, with its latest message, one page at a time
+- WhatsApp: the greeting offers "Order here" as a button, and typing menu, order or food opens the menu when ordering in the chat is on
+
 ## 0.13.1 — 2026-12-31
 
 - Dependency updates: minimatch 11.0.25 for a moderate denial-of-service advisory, the alpine 3.25 server image, and the current minor and patch releases of the client and server libraries

@@ -790,6 +790,8 @@ const hi: Record<string, string> = {
   WhatsApp: 'व्हाट्सऐप',
   "Chats didn't refresh": 'चैट ताज़ा नहीं हुईं',
   'Not confirmed': 'पुष्टि नहीं हुई',
+  'With the bot': 'बॉट के पास',
+  Bot: 'बॉट',
   "Messages didn't refresh": 'संदेश ताज़ा नहीं हुए',
   "Can't load the WhatsApp chats": 'व्हाट्सऐप चैट लोड नहीं हो पाईं',
   'WhatsApp ({n})': 'व्हाट्सऐप ({n})',
@@ -797,9 +799,18 @@ const hi: Record<string, string> = {
   'WhatsApp customer': 'व्हाट्सऐप ग्राहक',
   'Loading chats': 'चैट लोड हो रही हैं',
   "Chats didn't load": 'चैट लोड नहीं हुईं',
-  'No one is waiting': 'कोई इंतज़ार नहीं कर रहा',
-  'When a customer taps “Message the café” on WhatsApp, their chat shows here.':
-    'जब कोई ग्राहक व्हाट्सऐप पर “कैफ़े को मैसेज करें” दबाता है, तो उसकी चैट यहाँ दिखती है।',
+  'No chats yet': 'अभी कोई चैट नहीं',
+  'The customer is with the bot. You can reply once they tap Message the café.':
+    'ग्राहक बॉट से बात कर रहे हैं। जब वे Message the café दबाएँगे, तब आप जवाब दे सकेंगे।',
+  'When a customer writes to the café on WhatsApp, their chat shows here.':
+    'जब कोई ग्राहक व्हाट्सऐप पर कैफ़े को लिखता है, तो उसकी चैट यहाँ दिखती है।',
+  Sticker: 'स्टिकर',
+  'Voice message': 'वॉइस मैसेज',
+  Video: 'वीडियो',
+  Document: 'दस्तावेज़',
+  Location: 'लोकेशन',
+  'Contact card': 'कॉन्टैक्ट कार्ड',
+  Message: 'मैसेज',
   Chats: 'चैट',
   'Order {token}': 'ऑर्डर {token}',
   'All chats': 'सभी चैट',
@@ -1060,7 +1071,6 @@ const hi: Record<string, string> = {
   'Expense not found.': 'खर्च नहीं मिला।',
   Cuisine: 'खाने का प्रकार',
   'Choose up to {count}.': 'ज़्यादा से ज़्यादा {count} चुनें।',
-  Location: 'जगह',
   'Customers who choose ‘Near you’ see how far you are.':
     '‘Near you’ चुनने वाले ग्राहक देखते हैं कि आप कितनी दूर हैं।',
   'Use this device’s location': 'इस डिवाइस की जगह लें',

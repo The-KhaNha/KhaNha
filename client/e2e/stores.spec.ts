@@ -49,9 +49,12 @@ test('search narrows the home page with no request, and still does offline', asy
   await box.pressSequentially('cafe nila');
   await expect(page.getByRole('heading', { level: 3 })).toHaveText(['Café Nila']);
   expect(asked).toEqual([]);
+  // A routed request is fulfilled even when offline, so the mocks above would hide one.
+  await page.route('**/api/**', (route) => route.abort());
   await page.context().setOffline(true);
   await box.fill('dosa');
   await expect(page.getByRole('heading', { level: 3 })).toHaveText(['Dosa Corner']);
+  expect(asked).toEqual([]);
 });
 
 test('a heart keeps a store in My restaurants, first on the home page after a reload', async ({

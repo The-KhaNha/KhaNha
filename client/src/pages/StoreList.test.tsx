@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BannerSlide, StoreSummary, User } from '../types/api';
@@ -74,6 +74,7 @@ describe('StoreListPage', () => {
     state.retry = vi.fn();
     state.updatedAt = 1;
     flags.discovery = true;
+    useAuthStore.setState({ user: null });
     sessionStorage.clear();
     useAuthStore.setState({ user: null, token: null });
     localStorage.clear();
@@ -226,6 +227,19 @@ describe('StoreListPage', () => {
     renderHome();
     expect(box()).toHaveValue('dosa');
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByRole('link', { name: /Alpha/ })).toBeInTheDocument();
+  });
+
+  it("drops the open page's search when another account takes over, not on a profile update", () => {
+    state.stores = six();
+    const signedIn = (id: string) => act(() => useAuthStore.setState({ user: { id } as User }));
+    signedIn('u1');
+    renderHome();
+    type('dosa');
+    signedIn('u1');
+    expect(box()).toHaveValue('dosa');
+    signedIn('u2');
+    expect(box()).toHaveValue('');
     expect(screen.getByRole('link', { name: /Alpha/ })).toBeInTheDocument();
   });
 });
