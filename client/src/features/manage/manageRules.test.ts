@@ -31,6 +31,8 @@ const store = (slug: string, isTemplate = false): ManagedStore => ({
   description: '',
   imageUrl: null,
   createdAt: '2026-01-01T00:00:00Z',
+  tags: [],
+  location: null,
 });
 const brand = (stores: ManagedStore[], template: ManagedStore | null = null): MyBrand => ({
   id: 'b1',

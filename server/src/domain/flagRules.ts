@@ -23,6 +23,8 @@ export const FLAG_RULES = {
   acceptance_flow: STORE,
   announcements: [],
   cancellation_by_customer: PERSON,
+  // The home page belongs to no store, and /api/config decides its flags for nobody (P12).
+  discovery: [],
   google_sign_in: [],
   modifiers: STORE,
   notifications_push: [],

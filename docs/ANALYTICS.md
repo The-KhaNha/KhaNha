@@ -98,6 +98,14 @@ whose account does not exist yet (made on its first posting) answers zeros.
 Payments, refunds and gateway fees never touch `VENDOR_PAYABLE`: they move `GATEWAY_CLEARING`, `CUSTOMER_FUNDS`,
 `REFUNDS_PAYABLE` and `GATEWAY_FEES`, and reach the store only through the settlement.
 
+## Popularity bucket (public)
+
+The first public figure derived from the rollups (P12). `store.service.listStores` sums `orders_collected` per listed
+store from `analytics_store_daily` (`store_collected_counts`), for business dates from seven days before today (UTC
+date) on, and `popularityBuckets` (`server/src/domain/discovery.ts`) turns the sums into 0–3: 0 under 10; the rest 1,
+2 or 3 by the third they sit in among the stores at or above 10. Only the bucket leaves the server
+([API.md](API.md#get-stores-storesstoreref-storesstorerefmenu-storesstorerefhours)).
+
 ## Rebuilding history
 
 `pnpm run analytics:backfill -- --from 2026-01-01 [--to 2026-01-31]` (in `server/`) marks every café's days dirty;

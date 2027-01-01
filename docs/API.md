@@ -153,6 +153,9 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | POST   | `/me/notifications/read`                                    | user                                                          | none                                                                         | 204, no body                                                   |
 | GET    | `/me/complaints`                                            | user                                                          | none: [complaints](#complaints)                                              | 200 `{ complaints: ComplaintDto[] }`                           |
 | POST   | `/me/complaints`                                            | user                                                          | body: [`officerComplaintSchema`](#complaints)                                | 201 `{ complaint: ComplaintDto }`                              |
+| GET    | `/me/favourite-stores`                                      | user                                                          | none: [My restaurants](#my-restaurants-mefavourite-stores)                   | 200 `FavouriteStoresDto`                                       |
+| PUT    | `/me/favourite-stores/:storeId`                             | user                                                          | path: `storeId`                                                              | 204, no body                                                   |
+| DELETE | `/me/favourite-stores/:storeId`                             | user                                                          | path: `storeId`                                                              | 204, no body                                                   |
 | POST   | `/complaints/:complaintId/photo-uploads`                    | user (who wrote it)                                           | body: [`createUploadSchema`](#complaints)                                    | 201 `{ uploadId, upload: { method, url, fields?, headers? } }` |
 | PUT    | `/complaints/:complaintId/photo-uploads/:uploadId/file`     | user (who wrote it), local mode only                          | the raw bytes (at most 8 MB)                                                 | 204                                                            |
 | POST   | `/complaints/:complaintId/photo-uploads/:uploadId/complete` | user (who wrote it)                                           | none                                                                         | 200 `{ complaint: ComplaintDto }`                              |
@@ -247,6 +250,11 @@ every cached read, since the cached store and menu payloads carry the cancellati
   "session": { "idleDays": 7 },
   "clientErrors": { "samplePercent": 100 },
   "push": null,
+  "discovery": {
+    "radiusKm": 5,
+    "rankWeights": { "distance": 50, "rating": 30, "popularity": 20 },
+    "tags": [{ "id": "south-indian", "label": "South Indian" }]
+  },
   "legal": {
     "standardCancelMinutes": 1,
     "officerName": "",
@@ -262,6 +270,10 @@ every cached read, since the cached store and menu payloads carry the cancellati
 
 `legal` is what the public `/policies` page shows: the Standard policy's free minutes, the grievance officer, the seller
 and the support email, from the site settings. A detail no admin has typed in is `""`.
+
+`discovery` is what the home page ranks with (P12): `radiusKm` (`discovery_radius_km`), `rankWeights` (percent,
+summing to 100) and `tags`, the fixed cuisine list `STORE_TAGS` (`server/src/domain/discovery.ts`; the example shows
+one of them). Whether discovery is on is `features.discovery`.
 
 `features` holds every `client_visible` [feature flag](CONFIGURATION.md#feature-flags) by key: an untargeted flag as
 its `enabled`, a targeted one (`storeIds`, `roles` or `percent`) as `false`, since it needs to know the caller; a flag
@@ -453,6 +465,13 @@ endsOn, kind, opensAt, closesAt, label }] }`: `HH:MM` wall times in the store's 
   reviews, `value` = (C × m + Σ) / (C + n) to one decimal (C = `ratingPriorWeight`, m = `ratingPriorMean`, Σ and n the
   stars' sum and count; `server/src/domain/ratings.ts`), or null under `ratingMinCount` ratings. Read with the cached
   store, list and menu, which every review write drops ([Reviews](#reviews)).
+- **Discovery fields** (P12). Each row of `GET /stores` (`StoreSummaryDto`, not `StoreDto`) also has `tags` (at most
+  3 ids from `/config`'s `discovery.tags`), `location` (`{ lat, lng }` to four decimals, about 11 m, or null) and
+  `popularity` (0–3). 0 is a store with fewer than 10 collected orders in business days from seven days ago (UTC date)
+  to today; the rest are ranked 1–3 by thirds among the listed stores, equal counts sharing a bucket. The count is
+  never sent. It is computed inside the cached `stores:list` entry and no write invalidates it: it moves with the
+  daily rollup ([ANALYTICS.md](ANALYTICS.md#popularity-bucket-public)). These fields are sent whether or not the
+  `discovery` flag is on. Twenty rows stay under 8 KB gzipped (`server/test/api/store-discovery.test.ts`).
 - **Open state.** `StoreDto` and `StoreSummaryDto` carry `openState` (`OPEN`, `CLOSING_SOON`, `CLOSED`, `PAUSED`,
   `UNAVAILABLE`), `nextChangeAt` (ISO 8601: the last-order time while open (the closing time when the store has no cutoff), the next opening while closed; null when
   unknown) and `openLabel` ("Last orders at 8:30 PM", "Closes at 9:00 PM", "Opens tomorrow at 8:00 AM", "Closed for Diwali", "Paused, back at 3:40 PM", "Paused"). `isOpen` keeps its
@@ -1594,7 +1613,9 @@ Code: `requireAuth` → `requireStore('store.profile')` → `writeLimiter` → `
 Body, at least one field, unknown fields 400: `name` (2–80), `tagline` (at most 120), `description` (at most 300), `area`
 (at most 60), `addressLine` (at most 200), `contactPhone` (the phone rule of [Shared field rules](#shared-field-rules)) and
 `supportWhatsappNumber` (P7-B.3b: 10–15 digits with the country code, spaces, `+` and dashes dropped; `null` clears it;
-audited as `store_chat.changed`).
+audited as `store_chat.changed`). `tags` (P12.1): at most 3 ids of `discovery.tags` ([GET /config](#get-config)),
+each once; `[]` clears them. `location` (P12.2): `{ lat, lng }` (latitude -90 to 90, longitude -180 to 180, no other
+keys), stored to five decimals; `null` clears it.
 `imageUploadId` (uuid, optional) sets the store photo to a processed upload of the same store (`POST /stores/:storeId/media/uploads`, then the worker; another store's, unknown, unprocessed or swept uploads are 400 `UPLOAD_INVALID`, `details.reason: 'state'`); `null` removes the photo, absent keeps it. The store keeps `image_url` only (its widest variant, no srcset). A blank or `null` `area`, `addressLine` or `contactPhone` clears it. The slug and the status are never edited here. A published (`ACTIVE`) store cannot clear its `addressLine` (400, `details: { field: 'addressLine' }`): unpublish first. The brand's owner may also edit the template's profile, whose tagline and description new branches copy.
 Answers `{ store: ManagedStoreDto }`. The write goes through the Data API with the `x-actor` and `x-request-id`
 headers: `stores_audit` leaves a `store.changed` audit row, and `stores_changed` emits a `store.changed` event
@@ -1780,6 +1801,21 @@ orders there in the last 90 days; `orderCount` is that number of orders. Ranked 
 the caller and store, and for a store with nothing to show or an unknown id; never an error. A malformed id is 400
 `VALIDATION_ERROR`, no token 401. The client matches each id to its item in the store's menu.
 
+### My restaurants (/me/favourite-stores)
+
+P12.3. `requireAuth` (any role); `me.routes.ts` → `favourite.controller` → `favourite.service`. Only the caller's own
+list.
+
+- **`GET /me/favourite-stores`**: `{ storeIds, suggestedStoreIds }` (`FavouriteStoresDto`). `storeIds` is newest
+  first, and may name a store no longer listed. `suggestedStoreIds` is `ACTIVE` stores, not kept, with two or more
+  collected orders of the caller's in the last 90 days. `Cache-Control: private, no-store`, never the server's read
+  cache. Both are empty while the `discovery` flag is off.
+- **`PUT /me/favourite-stores/:storeId`** (`writeLimiter`): keeps the store; 204, also when it was already kept. 404
+  `NOT_FOUND` "Store not found." for a malformed or unknown id, a store that is not `ACTIVE`, a template, or while
+  `discovery` is off. 409 `FAVOURITES_LIMIT_REACHED` at `max_favourite_stores`.
+- **`DELETE /me/favourite-stores/:storeId`** (`writeLimiter`): 204, whether or not it was kept, for a store of any
+  status and with `discovery` off. A malformed id is 404.
+
 ### GET /admin/settings
 
 Code: `requireAuth` → `requireAdmin` → `admin.controller.getSettings` → `settings.service.getSettings`. Returns the
@@ -1801,37 +1837,40 @@ request id; a save of the same values writes none ([SCHEMA.md](SCHEMA.md#audit_r
 
 Body (`server/src/schemas/admin.schema.ts`), every field optional but at least one required:
 
-| Field                                                 | Type   | Rules                                                                                                                    |
-| ----------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------ |
-| ---                                                   | ---    | ---                                                                                                                      |
-| `customerOrderHistoryLimit`                           | number | whole number, 1–200                                                                                                      |
-| `staffOrderListLimit`                                 | number | whole number, 1–500                                                                                                      |
-| `maxLinesPerOrder`                                    | number | whole number, 1–100 ("Items per order must be …")                                                                        |
-| `orderPollMs`, `ordersPollMs`, `staffBoardPollMs`     | number | whole number, 2000–60000 ("Order page refresh / Order list refresh / Staff board refresh must be …")                     |
-| `clientErrorSamplePercent`                            | number | whole number, 0–100 ("Error reporting sample must be …")                                                                 |
-| `maxCancellationFeePercent`                           | number | whole number, 0–100 ("Maximum cancellation fee must be …")                                                               |
-| `standardCancelMinutes`                               | number | whole number, 1–60 ("Free cancellation must be …")                                                                       |
-| `grievanceOfficerName`, `grievanceOfficerDesignation` | string | trimmed, at most 80 characters; `''` clears                                                                              |
-| `grievanceOfficerEmail`, `supportEmail`               | string | a valid email of at most 254 characters, or `''`                                                                         |
-| `grievanceOfficerPhone`                               | string | a valid phone number of at most 30 characters, or `''`                                                                   |
-| `sellerLegalName`, `sellerAddress`                    | string | trimmed, at most 120 and 300 characters; `''` clears                                                                     |
-| `holdTtlSeconds`                                      | number | whole number, 120–1800 ("Checkout hold must be …")                                                                       |
-| `maxPendingCheckouts`                                 | number | whole number, 1–50 ("Unpaid checkouts per customer must be …")                                                           |
-| `defaultCommissionBps`                                | number | whole number, 0–5000 ("Default commission must be …"); the commission in basis points a store without its own is charged |
-| `complaintWindowHours`                                | number | whole number, 1–168 ("Complaint window must be …")                                                                       |
-| `complaintReviewLimit`                                | number | whole number, 0–20 ("Complaint review limit must be …")                                                                  |
-| `orderWindowHorizonWeeks`                             | number | whole number, 1–12 ("Pre-order weeks ahead must be …")                                                                   |
-| `pickupReminderMinutes`                               | number | whole number, 5–240 ("Pre-order pickup reminder must be …")                                                              |
-| `whatsappMonthlyTemplateCap`                          | number | whole number, 0–1000000 ("WhatsApp messages a month must be …")                                                          |
-| `maxActiveAnnouncements`                              | number | whole number, 1–10 ("Posted slides per store must be …")                                                                 |
-| `maxBannerSlides`                                     | number | whole number, 1–8 ("Slides on a banner must be …")                                                                       |
-| `newItemDays`                                         | number | whole number, 1–30 ("New item days must be …")                                                                           |
-| `trendingWindowMinutes`                               | number | whole number, 30–720 ("Trending window must be …")                                                                       |
-| `trendingMinOrders`                                   | number | whole number, 2–100 ("Trending orders must be …")                                                                        |
-| `ratingMinCount`                                      | number | whole number, 1–100 ("Ratings before a score shows must be …")                                                           |
-| `ratingPriorMean`                                     | number | 1–5, kept to two decimals ("Starting score must be …")                                                                   |
-| `ratingPriorWeight`                                   | number | whole number, 0–1000 ("Starting score weight must be …")                                                                 |
-| `minClientVersion`                                    | string | `^\d+\.\d+\.\d+$` ("Minimum client version must look like 1.2.3.")                                                       |
+| Field                                                                           | Type   | Rules                                                                                                                            |
+| ------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| ---                                                                             | ---    | ---                                                                                                                              |
+| `customerOrderHistoryLimit`                                                     | number | whole number, 1–200                                                                                                              |
+| `staffOrderListLimit`                                                           | number | whole number, 1–500                                                                                                              |
+| `maxLinesPerOrder`                                                              | number | whole number, 1–100 ("Items per order must be …")                                                                                |
+| `orderPollMs`, `ordersPollMs`, `staffBoardPollMs`                               | number | whole number, 2000–60000 ("Order page refresh / Order list refresh / Staff board refresh must be …")                             |
+| `clientErrorSamplePercent`                                                      | number | whole number, 0–100 ("Error reporting sample must be …")                                                                         |
+| `maxCancellationFeePercent`                                                     | number | whole number, 0–100 ("Maximum cancellation fee must be …")                                                                       |
+| `standardCancelMinutes`                                                         | number | whole number, 1–60 ("Free cancellation must be …")                                                                               |
+| `grievanceOfficerName`, `grievanceOfficerDesignation`                           | string | trimmed, at most 80 characters; `''` clears                                                                                      |
+| `grievanceOfficerEmail`, `supportEmail`                                         | string | a valid email of at most 254 characters, or `''`                                                                                 |
+| `grievanceOfficerPhone`                                                         | string | a valid phone number of at most 30 characters, or `''`                                                                           |
+| `sellerLegalName`, `sellerAddress`                                              | string | trimmed, at most 120 and 300 characters; `''` clears                                                                             |
+| `holdTtlSeconds`                                                                | number | whole number, 120–1800 ("Checkout hold must be …")                                                                               |
+| `maxPendingCheckouts`                                                           | number | whole number, 1–50 ("Unpaid checkouts per customer must be …")                                                                   |
+| `defaultCommissionBps`                                                          | number | whole number, 0–5000 ("Default commission must be …"); the commission in basis points a store without its own is charged         |
+| `complaintWindowHours`                                                          | number | whole number, 1–168 ("Complaint window must be …")                                                                               |
+| `complaintReviewLimit`                                                          | number | whole number, 0–20 ("Complaint review limit must be …")                                                                          |
+| `orderWindowHorizonWeeks`                                                       | number | whole number, 1–12 ("Pre-order weeks ahead must be …")                                                                           |
+| `pickupReminderMinutes`                                                         | number | whole number, 5–240 ("Pre-order pickup reminder must be …")                                                                      |
+| `whatsappMonthlyTemplateCap`                                                    | number | whole number, 0–1000000 ("WhatsApp messages a month must be …")                                                                  |
+| `maxActiveAnnouncements`                                                        | number | whole number, 1–10 ("Posted slides per store must be …")                                                                         |
+| `maxBannerSlides`                                                               | number | whole number, 1–8 ("Slides on a banner must be …")                                                                               |
+| `newItemDays`                                                                   | number | whole number, 1–30 ("New item days must be …")                                                                                   |
+| `trendingWindowMinutes`                                                         | number | whole number, 30–720 ("Trending window must be …")                                                                               |
+| `trendingMinOrders`                                                             | number | whole number, 2–100 ("Trending orders must be …")                                                                                |
+| `ratingMinCount`                                                                | number | whole number, 1–100 ("Ratings before a score shows must be …")                                                                   |
+| `ratingPriorMean`                                                               | number | 1–5, kept to two decimals ("Starting score must be …")                                                                           |
+| `ratingPriorWeight`                                                             | number | whole number, 0–1000 ("Starting score weight must be …")                                                                         |
+| `discoveryRadiusKm`                                                             | number | whole number, 1–50 ("Near you radius must be …")                                                                                 |
+| `storeRankWeightDistance`, `storeRankWeightRating`, `storeRankWeightPopularity` | number | whole number, 0–100 each; sent all three together, summing to 100 ("Send the three ranking weights together, adding up to 100.") |
+| `maxFavouriteStores`                                                            | number | whole number, 1–200 ("Stores in My restaurants must be …")                                                                       |
+| `minClientVersion`                                                              | string | `^\d+\.\d+\.\d+$` ("Minimum client version must look like 1.2.3.")                                                               |
 
 - An out-of-range or non-integer value is 400 `VALIDATION_ERROR` ("Customer order history limit must be at least
   1."/"...at most 200."/"...must be a whole number.", and the equivalent messages for the staff limit).
@@ -2366,9 +2405,13 @@ nothing changes for clients. A new money field carries paise and says so in its 
 | `whatsappMonthlyTemplateCap`                                                                            | number            | 0–1000000, default 0 (none sent); WhatsApp order updates a UTC calendar month, all cafés together ([JOBS.md](JOBS.md#whatsapp)) |
 | `minClientVersion`                                                                                      | string            | default `0.0.0`; clients below it get 426 `CLIENT_OUTDATED` ([gate](#client-version-gate))                                      |
 | `updatedAt`                                                                                             | string (ISO 8601) | set whenever a setting is saved                                                                                                 |
+| `discoveryRadiusKm`                                                                                     | number            | 1–50, default 5; "Near you" radius in km                                                                                        |
+| `storeRankWeightDistance`, `storeRankWeightRating`, `storeRankWeightPopularity`                         | number            | 0–100, defaults 50, 30, 20; percent, summing to 100                                                                             |
+| `maxFavouriteStores`                                                                                    | number            | 1–200, default 50; most stores one account keeps                                                                                |
 
 `StoreSummaryDto`: `id`, `slug`, `name`, `tagline`, `imageUrl`, `area`, `brand` (`{ id, name, slug }`), `isOpen`, `openState`, `nextChangeAt`, `openLabel`; the
-fields of `StoreDto` a store picker needs (client: `StoreSummary`).
+fields of `StoreDto` a store picker needs, `rating` included, and the discovery fields `tags` (string[]), `location`
+(`{ lat, lng }` to four decimals, or null) and `popularity` (0, 1, 2 or 3) (client: `StoreSummary`).
 
 `StoreDto`
 
@@ -2428,7 +2471,8 @@ lineage; null for a branch's own item or a template's own). The public menu neve
 `ACTIVE`, `SUSPENDED`, `ARCHIVED`), `isTemplate`, `area`, `address` (both string \| null), `contactPhone` (string \|
 null), `supportWhatsappNumber` (string \| null: the café's own WhatsApp number, P7-B.3b), `whatsappNumber` (string \|
 null: the store's WhatsApp number while it is `LIVE`, for its `wa.me` link and QR code), `tagline`, `description`,
-`imageUrl` (string \| null), `createdAt` (client: `ManagedStore`).
+`imageUrl` (string \| null), `createdAt`, `tags` (string[]), `location` (`{ lat, lng }` as stored, to five decimals, or
+null) (client: `ManagedStore`).
 
 `MyBrandDto`: `{ id, name, slug, template: ManagedStoreDto | null, stores: ManagedStoreDto[] }`, the branches without the
 template (client: `MyBrand`).
@@ -2645,19 +2689,20 @@ Every error response has this shape (`server/src/middleware/errorHandler.ts`):
 **Rule:** the three shapes that predate P1 stay untagged, because the deployed client reads them by `code`; every new
 shape carries a `kind`, and the client narrows on it.
 
-| Shape                  | On                                                                        | Fields                                                                                                                                                                                           |
-| ---------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ItemErrorDetails`     | `INSUFFICIENT_STOCK`, `ITEM_UNAVAILABLE`, `ITEM_NOT_FOUND`                | `{ menuItemId: string, name?: string, available: number }`; `available` is 0 for a sold-out, unavailable or missing item                                                                         |
-| `ReplayedOrderDetails` | `IDEMPOTENCY_KEY_REUSED`                                                  | `{ orderId, orderNumber }`                                                                                                                                                                       |
-| `FieldErrorDetails`    | a `VALIDATION_ERROR` about one request field, `EMAIL_TAKEN`, `SLUG_TAKEN` | `{ field }`: the top-level field at fault (`customerPhone`, `email`, `items` for `items[2].quantity`), so a form shows the message on it; a rule with no single field (the lines limit) has none |
-| `StorePausedDetails`   | `STORE_PAUSED`                                                            | `{ kind: 'storePaused', pausedUntil }`: when the pause ends (ISO 8601); null when it lasts until someone resumes                                                                                 |
-| `StoreClosedDetails`   | `STORE_CLOSED`                                                            | `{ kind: 'storeClosed', nextChangeAt }`: when the store next opens (ISO 8601); absent when no opening is known                                                                                   |
-| `StoreNotReadyDetails` | `STORE_NOT_READY`                                                         | `{ kind: 'storeNotReady', missing }`: what to add before publishing, any of `address`, `hours`, `menu`                                                                                           |
-| `UploadInvalidDetails` | `UPLOAD_INVALID`                                                          | `{ kind: 'uploadInvalid', reason }`: which rule a photo upload broke, `type`, `sizeMismatch`, `content`, `notUploaded` or `state`                                                                |
-| `RateLimitDetails`     | `RATE_LIMITED`                                                            | `{ kind: 'rateLimit', retryAfterSeconds }`: the same number as the `Retry-After` header, the seconds until that key's window resets                                                              |
-| `VerificationDetails`  | `VERIFICATION_REQUIRED`                                                   | `{ kind: 'verification', email: boolean, phone: boolean }`: what the order still needs proved; `phone` is always false until P15 part 08                                                         |
-| `PreorderErrorDetails` | `ORDER_WINDOW_CLOSED`, `ORDER_WINDOW_MIXED`, `ORDER_WINDOW_FULL`          | `{ kind: 'preorder', runId, menuItemId, name, available }`, unused fields null                                                                                                                   |
-| `OrdersOpenDetails`    | `ORDERS_OPEN`                                                             | `{ kind: 'ordersOpen', count }`: how many of the store's orders are not finished or have a refund not yet processed                                                                              |
+| Shape                    | On                                                                        | Fields                                                                                                                                                                                           |
+| ------------------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ItemErrorDetails`       | `INSUFFICIENT_STOCK`, `ITEM_UNAVAILABLE`, `ITEM_NOT_FOUND`                | `{ menuItemId: string, name?: string, available: number }`; `available` is 0 for a sold-out, unavailable or missing item                                                                         |
+| `ReplayedOrderDetails`   | `IDEMPOTENCY_KEY_REUSED`                                                  | `{ orderId, orderNumber }`                                                                                                                                                                       |
+| `FieldErrorDetails`      | a `VALIDATION_ERROR` about one request field, `EMAIL_TAKEN`, `SLUG_TAKEN` | `{ field }`: the top-level field at fault (`customerPhone`, `email`, `items` for `items[2].quantity`), so a form shows the message on it; a rule with no single field (the lines limit) has none |
+| `StorePausedDetails`     | `STORE_PAUSED`                                                            | `{ kind: 'storePaused', pausedUntil }`: when the pause ends (ISO 8601); null when it lasts until someone resumes                                                                                 |
+| `StoreClosedDetails`     | `STORE_CLOSED`                                                            | `{ kind: 'storeClosed', nextChangeAt }`: when the store next opens (ISO 8601); absent when no opening is known                                                                                   |
+| `StoreNotReadyDetails`   | `STORE_NOT_READY`                                                         | `{ kind: 'storeNotReady', missing }`: what to add before publishing, any of `address`, `hours`, `menu`                                                                                           |
+| `UploadInvalidDetails`   | `UPLOAD_INVALID`                                                          | `{ kind: 'uploadInvalid', reason }`: which rule a photo upload broke, `type`, `sizeMismatch`, `content`, `notUploaded` or `state`                                                                |
+| `RateLimitDetails`       | `RATE_LIMITED`                                                            | `{ kind: 'rateLimit', retryAfterSeconds }`: the same number as the `Retry-After` header, the seconds until that key's window resets                                                              |
+| `VerificationDetails`    | `VERIFICATION_REQUIRED`                                                   | `{ kind: 'verification', email: boolean, phone: boolean }`: what the order still needs proved; `phone` is always false until P15 part 08                                                         |
+| `PreorderErrorDetails`   | `ORDER_WINDOW_CLOSED`, `ORDER_WINDOW_MIXED`, `ORDER_WINDOW_FULL`          | `{ kind: 'preorder', runId, menuItemId, name, available }`, unused fields null                                                                                                                   |
+| `OrdersOpenDetails`      | `ORDERS_OPEN`                                                             | `{ kind: 'ordersOpen', count }`: how many of the store's orders are not finished or have a refund not yet processed                                                                              |
+| `FavouritesLimitDetails` | `FAVOURITES_LIMIT_REACHED`                                                | `{ kind: 'favouritesLimit', max }`: the most stores one account keeps                                                                                                                            |
 
 ### BannerSlideDto and AnnouncementDto
 
@@ -2692,6 +2737,7 @@ startsAt, endsAt, createdAt }` (`endsAt` null: until it is taken down).
 | 409    | `SLUG_TAKEN`                | `POST /brands/:brandId/stores`: another store already uses the slug (given, or made from the name); `POST /admin/brands`: another brand does; `details: { field: 'slug' }`                                                                                                                                                                                                                                                         |
 | 409    | `BRAND_HAS_OWNER`           | `POST /admin/brands/:brandId/invites`: the brand has an owner already (an invite never replaces one)                                                                                                                                                                                                                                                                                                                               |
 | 409    | `MENU_FULL`                 | `POST /stores/:storeId/menu-items` (and `…/import`), `POST /brands/:brandId/stores` (a template past the cap) and `POST /brands/:brandId/template/push` (a branch the new copies would pass it): the store already has `MENU_ITEMS_MAX` (500) live items; nothing is created (a push is refused whole); `details: { kind: 'menuFull', max }`                                                                                       |
+| 409    | `FAVOURITES_LIMIT_REACHED`  | `PUT /me/favourite-stores/:storeId`: "My restaurants can hold at most <max> places. Remove one first.", `details: { kind: 'favouritesLimit', max }`; nothing changes                                                                                                                                                                                                                                                               |
 | 409    | `STORE_NOT_READY`           | `POST /stores/:storeId/publish`: no address, no weekly hours or no orderable item; `PUT /stores/:storeId/hours` with `[]` at a published store (`missing: ['hours']`); `details: { kind: 'storeNotReady', missing }`                                                                                                                                                                                                               |
 | 400    | `UPLOAD_INVALID`            | a photo upload refused: the bytes are not the declared type, size or format, the upload is not finished, or it is already done; `details: { kind: 'uploadInvalid', reason }`                                                                                                                                                                                                                                                       |
 | 409    | `INVALID_STATUS_TRANSITION` | a pre-order batch before its cutoff (`…/order-window-runs/:runId/transition`); the board's commands and `collect` (from `update_order_status`, `collect_order`); `POST /stores/:storeId/publish` and `/unpublish` on a `SUSPENDED` or `ARCHIVED` store (from `set_store_status`); `PATCH /stores/:storeId/order-windows/:windowId/runs/:runId` on a run whose pickup is over (from `change_order_window_run`)                      |
@@ -2784,6 +2830,7 @@ SQLSTATE `P0001` and that message. `order.service.ts` and `team.service.ts` map 
 | `archive_brand`                                                             | `NOT_FOUND`, `BRAND_HAS_OWNER`, `BRANCHES_OPEN`, `VALIDATION_ERROR`                                                                                        | `{ count }` with `BRANCHES_OPEN`     | 404 `NOT_FOUND` "Brand not found.", 409 `BRAND_HAS_OWNER`, 409 `INVALID_STATUS_TRANSITION` "Delete every branch of this chain first."             |
 | `create_store_from_template` (`stores_refuse_archived_brand`)               | `NOT_FOUND`                                                                                                                                                | none                                 | 404 `NOT_FOUND` "Brand not found." (the chain was archived)                                                                                       |
 | `record_store_view`                                                         | `NOT_FOUND`                                                                                                                                                | none                                 | 404 `NOT_FOUND` "Store not found." (unknown store or a template)                                                                                  |
+| `add_favourite_store`                                                       | `NOT_FOUND`, `FAVOURITES_LIMIT_REACHED`                                                                                                                    | `{ max }` with the limit             | 404 `NOT_FOUND` "Store not found."; 409 `FAVOURITES_LIMIT_REACHED`                                                                                |
 
 Any other `P0001` or database error is a 500.
 

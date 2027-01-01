@@ -18,6 +18,7 @@ const NAMES: Record<string, string> = {
   whatsapp_ordering: 'Ordering on WhatsApp',
   reviews: 'Ratings and reviews',
   usuals: 'Your usuals',
+  discovery: 'Restaurant search and My restaurants',
 };
 
 export function flagName(key: string): string {

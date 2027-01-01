@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as auth from '../controllers/auth.controller';
 import * as complaint from '../controllers/complaint.controller';
+import * as favourite from '../controllers/favourite.controller';
 import * as notification from '../controllers/notification.controller';
 import * as team from '../controllers/team.controller';
 import * as usuals from '../controllers/usuals.controller';
@@ -68,6 +69,16 @@ meRouter.get(
   requireAuth,
   validate(storeIdParamsSchema, 'params'),
   usuals.listUsuals,
+);
+
+// My restaurants (P12.3): the caller's own list; a malformed id is 404 like an unknown one.
+meRouter.get('/favourite-stores', requireAuth, favourite.listFavouriteStores);
+meRouter.put('/favourite-stores/:storeId', requireAuth, writeLimiter, favourite.addFavouriteStore);
+meRouter.delete(
+  '/favourite-stores/:storeId',
+  requireAuth,
+  writeLimiter,
+  favourite.removeFavouriteStore,
 );
 
 // Complaints (P7-B.7): the caller's own, and a new one to the grievance officer.

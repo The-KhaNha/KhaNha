@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { waNumber } from './whatsapp.schema';
 import { phoneField, trimBlank, typedText, visibleLength } from './common';
 import { LIMITS } from './limits';
+import { STORE_TAG_IDS, STORE_TAGS_MAX } from '../domain/discovery';
 
 /** The `stores.slug` CHECK constraint, so a ref that cannot be a slug is 404 without a database round-trip. */
 export const STORE_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
@@ -72,6 +73,26 @@ export const updateStoreProfileSchema = z
     supportWhatsappNumber: waNumber.nullable().optional(),
     // A processed upload of this store (POST …/media/uploads); null removes the photo, absent keeps it.
     imageUploadId: z.uuid('imageUploadId must be an upload id.').nullable().optional(),
+    // Cuisine tags from the fixed list (P12.1); [] clears them.
+    tags: z
+      .array(z.enum(STORE_TAG_IDS, 'Choose tags from the list.'))
+      .max(STORE_TAGS_MAX, `Choose at most ${STORE_TAGS_MAX} tags.`)
+      .refine((tags) => new Set(tags).size === tags.length, 'Choose each tag once.')
+      .optional(),
+    // Where the café is (P12.2), for "Near you"; null clears it. Stored to five decimals.
+    location: z
+      .strictObject({
+        lat: z
+          .number('Latitude must be a number.')
+          .min(-90, 'Latitude is -90 to 90.')
+          .max(90, 'Latitude is -90 to 90.'),
+        lng: z
+          .number('Longitude must be a number.')
+          .min(-180, 'Longitude is -180 to 180.')
+          .max(180, 'Longitude is -180 to 180.'),
+      })
+      .nullable()
+      .optional(),
   })
   .refine((input) => Object.values(input).some((value) => value !== undefined), {
     message: 'Send at least one field to change.',
