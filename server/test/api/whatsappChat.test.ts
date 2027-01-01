@@ -3,6 +3,7 @@
 // the store's inbox, whose routes are the store's alone, and a staff reply leaves from the café's number inside the 24
 // hours. Loads its own app whose logger keeps every line, so the last test can check no number, id, name or text
 // reached one.
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import type { DomainEvent } from '../../src/jobs/runner';
 import { supabaseAdmin } from '../../src/utils/supabase';
@@ -118,6 +119,139 @@ describe('the bot (PR 22)', () => {
   });
 });
 
+describe("the chat page's history (P16 PR 04)", () => {
+  it('lists a chat the staff never had, with its newest message, and its thread holds the bot turns', async () => {
+    const from = sender();
+    await send('a', from, `hello ${SECRET_TEXT}`);
+    const chat = await chatOf('a', from);
+    expect(chat.mode).toBe('BOT');
+    const list = await request(server).get(`/api/stores/${store.a}/chats`).set(as(staffA));
+    expect(list.status).toBe(200);
+    const listed = (
+      list.body.chats as { id: string; mode: string; lastMessage: { fromBot: boolean } | null }[]
+    ).find((c) => c.id === chat.id);
+    expect(listed).toMatchObject({ mode: 'BOT', lastMessage: { direction: 'OUT', fromBot: true } });
+    expect(JSON.stringify(list.body)).not.toContain(from);
+
+    const thread = await request(server)
+      .get(`/api/stores/${store.a}/chats/${chat.id}/messages`)
+      .set(as(staffA));
+    expect(thread.status).toBe(200);
+    const messages = thread.body.messages as {
+      direction: string;
+      body: string;
+      fromBot: boolean;
+    }[];
+    expect(messages[0]).toMatchObject({
+      direction: 'IN',
+      body: `hello ${SECRET_TEXT}`,
+      fromBot: false,
+    });
+    expect(messages.slice(1).every((m) => m.direction === 'OUT' && m.fromBot)).toBe(true);
+    expect(messages.length).toBeGreaterThan(1);
+
+    // A reply to a chat the bot has is still refused: the page reads it, the staff cannot answer it.
+    const reply = await request(server)
+      .post(`/api/stores/${store.a}/chats/${chat.id}/messages`)
+      .set(as(staffA))
+      .send({ body: 'Hi there' });
+    expectError(reply, 409, 'CHAT_NOT_IN_INBOX');
+  });
+
+  it('pages the thread back with before, and the list by its cursor', async () => {
+    const from = sender();
+    await send('a', from, 'first');
+    await send('a', from, 'second');
+    const chat = await chatOf('a', from);
+    const all = await request(server)
+      .get(`/api/stores/${store.a}/chats/${chat.id}/messages`)
+      .set(as(staffA));
+    const messages = all.body.messages as { body: string; createdAt: string }[];
+    const newest = messages.at(-1);
+    const older = await request(server)
+      .get(`/api/stores/${store.a}/chats/${chat.id}/messages`)
+      .query({ before: newest?.createdAt })
+      .set(as(staffA));
+    expect(older.status).toBe(200);
+    expect(older.body.messages).toEqual(messages.slice(0, -1));
+
+    // The list's keyset: a page of one, then the page after it starts with the next chat.
+    const { data: first } = await supabaseAdmin
+      .rpc('list_store_chats', { p_store_id: store.a, p_limit: 1 })
+      .throwOnError();
+    const top = first[0];
+    if (!top) throw new Error('store A has chats by now');
+    const { data: next } = await supabaseAdmin
+      .rpc('list_store_chats', {
+        p_store_id: store.a,
+        p_before_at: top.last_inbound_at,
+        p_before_id: top.id,
+        p_limit: 1,
+      })
+      .throwOnError();
+    expect(next[0]?.id).not.toBe(top.id);
+    if (next[0])
+      expect(Date.parse(next[0].last_inbound_at)).toBeLessThanOrEqual(
+        Date.parse(top.last_inbound_at),
+      );
+
+    const page = await request(server)
+      .get(`/api/stores/${store.a}/chats`)
+      .query({ before: `${top.last_inbound_at}_${top.id}` })
+      .set(as(staffA));
+    expect(page.status).toBe(200);
+    expect((page.body.chats as { id: string }[]).map((c) => c.id)).not.toContain(top.id);
+  });
+
+  it('keeps a chat the staff have on the first page, behind a full page of newer bot chats', async () => {
+    const { chat } = await handedOver();
+    // In the past, so the chats later tests make stay on top: the staff's chat an hour ago, 100 bot chats since.
+    await supabaseAdmin
+      .from('whatsapp_chats')
+      .update({ last_inbound_at: new Date(Date.now() - 60 * 60_000).toISOString() })
+      .eq('id', chat.id)
+      .throwOnError();
+    const since = new Date(Date.now() - 30 * 60_000).toISOString();
+    await supabaseAdmin
+      .from('whatsapp_chats')
+      .insert(
+        Array.from({ length: 100 }, () => ({
+          store_id: store.a,
+          wa_id: sender(),
+          last_inbound_at: since,
+        })),
+      )
+      .throwOnError();
+    const list = await request(server).get(`/api/stores/${store.a}/chats`).set(as(staffA));
+    expect(list.status).toBe(200);
+    const listed = (list.body.chats as { id: string; mode: string }[]).find(
+      (c) => c.id === chat.id,
+    );
+    expect(listed?.mode).toBe('STAFF');
+    expect(list.body.nextCursor).not.toBeNull();
+  });
+
+  it('refuses a cursor or a time that is not one', async () => {
+    const bad = await request(server)
+      .get(`/api/stores/${store.a}/chats`)
+      .query({ before: 'yesterday' })
+      .set(as(staffA));
+    expectError(bad, 400, 'VALIDATION_ERROR');
+    // The right shape with an impossible time is refused here, not by the database (a 500).
+    const impossible = await request(server)
+      .get(`/api/stores/${store.a}/chats`)
+      .query({ before: `2027-99-99T99:99:99Z_${randomUUID()}` })
+      .set(as(staffA));
+    expectError(impossible, 400, 'VALIDATION_ERROR');
+    const chat = (await handedOver()).chat;
+    const badTime = await request(server)
+      .get(`/api/stores/${store.a}/chats/${chat.id}/messages`)
+      .query({ before: 'not-a-time' })
+      .set(as(staffA));
+    expectError(badTime, 400, 'VALIDATION_ERROR');
+  });
+});
+
 describe('the inbox (PR 23)', () => {
   it('a message after "Message here" is readable through the store route, and a staff reply leaves from its number', async () => {
     const { from, chat } = await handedOver();
@@ -135,9 +269,29 @@ describe('the inbox (PR 23)', () => {
     const thread = await request(server)
       .get(`/api/stores/${store.a}/chats/${chat.id}/messages`)
       .set(as(staffA));
-    expect(thread.body.messages).toEqual([
-      expect.objectContaining({ direction: 'IN', body: SECRET_TEXT }),
-    ]);
+    // The whole chat since P16: the tap that handed it over (its label; the fake sends the id as the title), the
+    // bot's answer, then what the customer wrote to the staff.
+    const messages = thread.body.messages as {
+      direction: string;
+      body: string;
+      kind: string;
+      fromBot: boolean;
+    }[];
+    expect(messages[0]).toMatchObject({
+      direction: 'IN',
+      kind: 'tap',
+      body: 'CHAT',
+      fromBot: false,
+    });
+    expect(messages.at(-1)).toMatchObject({
+      direction: 'IN',
+      kind: 'text',
+      body: SECRET_TEXT,
+      fromBot: false,
+    });
+    const between = messages.slice(1, -1);
+    expect(between.length).toBeGreaterThan(0);
+    expect(between.every((m) => m.direction === 'OUT' && m.fromBot)).toBe(true);
 
     const before = app.fake.sent.length;
     const reply = await request(server)
@@ -170,7 +324,7 @@ describe('the inbox (PR 23)', () => {
     expect(app.fake.sent.length).toBe(before);
   });
 
-  it('"Hand back to the bot" takes the chat out of the inbox', async () => {
+  it('"Hand back to the bot" gives the chat back to the bot; it stays listed', async () => {
     const { chat } = await handedOver();
     expect(
       (
@@ -180,7 +334,11 @@ describe('the inbox (PR 23)', () => {
       ).status,
     ).toBe(204);
     const list = await request(server).get(`/api/stores/${store.a}/chats`).set(as(staffA));
-    expect((list.body.chats as { id: string }[]).map((c) => c.id)).not.toContain(chat.id);
+    // It stays listed since P16 (every chat is), now with the bot: no longer one the staff answer.
+    const listed = (list.body.chats as { id: string; mode: string }[]).find(
+      (c) => c.id === chat.id,
+    );
+    expect(listed?.mode).toBe('BOT');
   });
 
   it("another store's staff see nothing: its route is 403 and its own route with this chat is 404", async () => {
@@ -204,7 +362,7 @@ describe('the inbox (PR 23)', () => {
   it('the inbox off: the list says so, and "Message the café" without an own number is not offered', async () => {
     await setStore('a', { whatsapp_inbox_enabled: false });
     const list = await request(server).get(`/api/stores/${store.a}/chats`).set(as(staffA));
-    expect(list.body).toEqual({ inbox: false, chats: [] });
+    expect(list.body).toEqual({ inbox: false, chats: [], nextCursor: null });
     const from = sender();
     const sent = await tap('a', from, 'CHAT');
     expect((await chatOf('a', from)).mode).toBe('BOT');

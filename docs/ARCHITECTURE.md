@@ -1109,6 +1109,12 @@ chat does not do goes to the website with the item's own link (`/s/<slug>/menu?i
 required option, options, a note, and every pre-order. Code: `domain/whatsappBot.ts`, `services/whatsappChat.service.ts`;
 the jobs side is [JOBS.md](JOBS.md#whatsapp), the routes [API.md](API.md#whatsapp).
 
+**History (P16).** Every turn saves its messages in the turn's own transaction: the customer's (a tap as the label
+they saw) and the bot's replies. The café reads every chat, whatever its mode, and replies only to one handed to it
+([SCHEMA.md](SCHEMA.md#whatsapp_messages)). Kept 90 days. Not kept: `LINK` and `STOP` and their answers, which the
+worker handles before the bot's turn. The list's first page also carries the chats the staff have (up to 100; each goes
+back to the bot after 24 hours), so one waiting for an answer never falls past a page of newer bot chats.
+
 **The cart handoff (P7-B PR 26).** "Review and pay" with ordering on and a non-empty cart saves the cart to
 `cart_handoffs` in the turn's own transaction and sends the link; the chat keeps its cart. The website claims it once,
 which empties the chat cart in the same transaction, adds the items to this device's cart as Order again does, and

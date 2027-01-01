@@ -28,11 +28,12 @@ const chat = (over: Partial<WhatsAppChat> = {}): WhatsAppChat => ({
   lastInboundAt: hours(-1),
   handedOverAt: hours(-1),
   windowClosesAt: hours(23),
+  lastMessage: null,
   ...over,
 });
 const list = (over: Partial<ReturnType<typeof useChats>> = {}) =>
   ({
-    data: { inbox: true, chats: [chat()] },
+    data: { inbox: true, chats: [chat()], nextCursor: null },
     isLoading: false,
     error: null,
     updatedAt: 1,
@@ -46,6 +47,8 @@ const message = (body: string, direction: 'IN' | 'OUT' = 'IN'): WhatsAppChatMess
   body,
   createdAt: hours(-1),
   pending: false,
+  fromBot: false,
+  kind: 'text',
 });
 
 beforeEach(() => {
@@ -66,6 +69,7 @@ describe('WhatsAppInbox', () => {
         storeId="s1"
         chats={list({
           data: {
+            nextCursor: null,
             inbox: true,
             chats: [chat({ orderToken: 'A12' }), chat({ id: 'c2', customerName: null })],
           },
@@ -78,9 +82,12 @@ describe('WhatsAppInbox', () => {
 
   it('says when no one is waiting, shows the loading rows, and offers a retry when the list fails', () => {
     const { rerender } = render(
-      <WhatsAppInbox storeId="s1" chats={list({ data: { inbox: true, chats: [] } })} />,
+      <WhatsAppInbox
+        storeId="s1"
+        chats={list({ data: { inbox: true, chats: [], nextCursor: null } })}
+      />,
     );
-    expect(screen.getByText('No one is waiting')).toBeInTheDocument();
+    expect(screen.getByText('No chats yet')).toBeInTheDocument();
     rerender(<WhatsAppInbox storeId="s1" chats={list({ data: null, isLoading: true })} />);
     expect(screen.getByLabelText('Loading chats')).toBeInTheDocument();
     const reload = vi.fn();
@@ -116,12 +123,44 @@ describe('WhatsAppInbox', () => {
     expect(append({ chat: chat(), messages: [] }).messages).toEqual([sent]);
   });
 
+  it("marks a chat the bot has, labels the bot's replies, and takes no reply there (P16)", () => {
+    const withBot = chat({ mode: 'BOT', handedOverAt: null });
+    thread.current.data = {
+      chat: withBot,
+      messages: [
+        message('menu'),
+        { ...message('Welcome to Campus Cafe', 'OUT'), fromBot: true },
+        // A kind the history names (its body is the WhatsApp type), never the raw type.
+        { ...message('audio'), kind: 'other' },
+      ],
+    };
+    render(
+      <WhatsAppInbox
+        storeId="s1"
+        chats={list({ data: { inbox: true, chats: [withBot], nextCursor: null } })}
+      />,
+    );
+    expect(screen.getByText('With the bot')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Asha/ }));
+    expect(screen.getByText('Bot')).toBeInTheDocument();
+    expect(screen.getByText('Welcome to Campus Cafe')).toBeInTheDocument();
+    expect(screen.getByText('Voice message')).toBeInTheDocument();
+    expect(screen.queryByText('audio')).not.toBeInTheDocument();
+    // Never handed over: not "went back to the bot", but when a reply becomes possible.
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'The customer is with the bot. You can reply once they tap Message the café.',
+    );
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
   it('once the 24 hours have closed, says so and takes no reply', () => {
     thread.current.data = { chat: chat({ windowClosesAt: hours(-1) }), messages: [] };
     render(
       <WhatsAppInbox
         storeId="s1"
-        chats={list({ data: { inbox: true, chats: [chat({ windowClosesAt: hours(-1) })] } })}
+        chats={list({
+          data: { inbox: true, chats: [chat({ windowClosesAt: hours(-1) })], nextCursor: null },
+        })}
       />,
     );
     expect(screen.getByText('Closed')).toBeInTheDocument();
@@ -134,7 +173,12 @@ describe('WhatsAppInbox', () => {
   it('a chat that left the 100 latest still takes replies while its thread says STAFF', () => {
     const { rerender } = render(<WhatsAppInbox storeId="s1" chats={list()} />);
     fireEvent.click(screen.getByRole('button', { name: /Asha/ }));
-    rerender(<WhatsAppInbox storeId="s1" chats={list({ data: { inbox: true, chats: [] } })} />);
+    rerender(
+      <WhatsAppInbox
+        storeId="s1"
+        chats={list({ data: { inbox: true, chats: [], nextCursor: null } })}
+      />,
+    );
     expect(screen.queryByText('This chat went back to the bot.')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Reply'), { target: { value: 'still here' } });
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
@@ -151,13 +195,18 @@ describe('WhatsAppInbox', () => {
       const { rerender } = render(<WhatsAppInbox storeId="s1" chats={list()} />);
       fireEvent.click(screen.getByRole('button', { name: /Asha/ }));
       fireEvent.change(screen.getByLabelText('Reply'), { target: { value: 'One moment' } });
-      rerender(<WhatsAppInbox storeId="s1" chats={list({ data: { inbox, chats: [] } })} />);
+      rerender(
+        <WhatsAppInbox
+          storeId="s1"
+          chats={list({ data: { inbox, chats: [], nextCursor: null } })}
+        />,
+      );
       expect(screen.getByRole('status')).toHaveTextContent('This chat went back to the bot.');
       expect(screen.getByLabelText('Reply')).toHaveValue('One moment');
       expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Hand back to the bot' })).toBeDisabled();
       fireEvent.click(screen.getByRole('button', { name: /All chats/ }));
-      expect(screen.getByText('No one is waiting')).toBeInTheDocument();
+      expect(screen.getByText('No chats yet')).toBeInTheDocument();
     },
   );
 

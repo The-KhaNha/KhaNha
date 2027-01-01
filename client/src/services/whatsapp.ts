@@ -66,7 +66,7 @@ const chats = (storeId: string, path = '') => `/stores/${encodeURIComponent(stor
 
 /** The store's WhatsApp inbox: whether it is on, and the chats handed to its staff (P7-B.3b). */
 export const fetchChats = (storeId: string) =>
-  request<{ inbox: boolean; chats: WhatsAppChat[] }>(chats(storeId));
+  request<{ inbox: boolean; chats: WhatsAppChat[]; nextCursor: string | null }>(chats(storeId));
 
 /** One chat with its newest messages, oldest first. */
 export const fetchChatThread = (storeId: string, chatId: string) =>

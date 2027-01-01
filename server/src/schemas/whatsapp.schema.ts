@@ -71,6 +71,36 @@ export const chatReplySchema = z
   .strict();
 export type ChatReplyInput = z.infer<typeof chatReplySchema>;
 
+/** A page of the chat list: the chat's customer time and id (`<ISO time>_<uuid>`), as the last page's nextCursor. */
+const CHAT_CURSOR =
+  /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** GET /api/stores/:storeId/chats: the page after `before` (the previous page's nextCursor); none is the newest. */
+export const chatListQuerySchema = z
+  .object({
+    before: z
+      .string()
+      .regex(CHAT_CURSOR, 'before is not a valid cursor.')
+      // The shape alone lets "2027-99-99" through to the database, which refuses it with a 500.
+      .refine(
+        (cursor) =>
+          z.iso.datetime({ offset: true }).safeParse(cursor.slice(0, cursor.lastIndexOf('_')))
+            .success,
+        'before is not a valid cursor.',
+      )
+      .optional(),
+  })
+  .strict();
+export type ChatListQuery = z.infer<typeof chatListQuerySchema>;
+
+/** GET /api/stores/:storeId/chats/:chatId/messages: the messages older than `before` (the oldest one shown). */
+export const chatThreadQuerySchema = z
+  .object({
+    before: z.iso.datetime({ offset: true, message: 'before must be a time.' }).optional(),
+  })
+  .strict();
+export type ChatThreadQuery = z.infer<typeof chatThreadQuerySchema>;
+
 /** POST /api/stores/:storeId/chats/:chatId/release: "Hand back to the bot". No body is the chat as it is. */
 export const chatReleaseSchema = z.object({ handedOverAt }).strict().default({});
 export type ChatReleaseInput = z.infer<typeof chatReleaseSchema>;

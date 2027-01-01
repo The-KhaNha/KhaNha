@@ -34,7 +34,12 @@ import { createAnnouncementSchema, updateAnnouncementSchema } from '../schemas/a
 import { decideComplaintSchema, listComplaintsQuerySchema } from '../schemas/complaint.schema';
 import { MEDIA_UPLOAD } from '../schemas/limits';
 import { createUploadSchema } from '../schemas/media.schema';
-import { chatReleaseSchema, chatReplySchema } from '../schemas/whatsapp.schema';
+import {
+  chatListQuerySchema,
+  chatReleaseSchema,
+  chatReplySchema,
+  chatThreadQuerySchema,
+} from '../schemas/whatsapp.schema';
 import { saveModifierGroupSchema, setItemModifierGroupsSchema } from '../schemas/modifier.schema';
 import {
   bulkAvailabilitySchema,
@@ -232,12 +237,20 @@ storesRouter.post(
   validate(reportReviewSchema),
   reviews.reportReview,
 );
-// The WhatsApp inbox (P7-B.3b): chats a customer handed to the café with "Message the café".
-storesRouter.get('/:storeId/chats', requireAuth, requireStore('chat.reply'), chat.listChats);
+// The WhatsApp inbox (P7-B.3b) and the chat page (P16): every chat of the café, with its history; replies only to
+// chats a customer handed to the café with "Message the café".
+storesRouter.get(
+  '/:storeId/chats',
+  requireAuth,
+  requireStore('chat.reply'),
+  validate(chatListQuerySchema, 'query'),
+  chat.listChats,
+);
 storesRouter.get(
   '/:storeId/chats/:chatId/messages',
   requireAuth,
   requireStore('chat.reply'),
+  validate(chatThreadQuerySchema, 'query'),
   chat.chatThread,
 );
 storesRouter.post(

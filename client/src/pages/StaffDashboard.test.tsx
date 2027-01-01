@@ -681,7 +681,11 @@ describe('the WhatsApp tab', () => {
 
   it('counts the chats waiting and swaps the board for the inbox', async () => {
     settingsRead.current.features = { ...features, whatsapp_chat: true };
-    chatsRead.data = { inbox: true, chats: [{}, {}] };
+    // Only the chats the staff have count (P16 lists the bot's too).
+    chatsRead.data = {
+      inbox: true,
+      chats: [{ mode: 'STAFF' }, { mode: 'BOT' }, { mode: 'STAFF' }],
+    };
     renderBoard();
     act(() => screen.getByRole('button', { name: 'WhatsApp (2)' }).click());
     expect(await screen.findByText('The inbox')).toBeInTheDocument();
