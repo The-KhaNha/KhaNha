@@ -1,5 +1,5 @@
 import { ArrowRight, ChevronRight, Clock, Star } from 'lucide-react';
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Store, StoreRating, StoreSummary } from '../types/api';
 import type { Range } from '../features/stores/storeRules';
@@ -12,7 +12,8 @@ import { Card, cardClasses } from './Card';
 import { OpenPill } from './OpenPill';
 import { Skeleton } from './Skeleton';
 
-type StoreCardProps = { className?: string } & (
+// `action`: a control for the store (the heart). Beside a compact row's link, never inside it.
+type StoreCardProps = { className?: string; action?: ReactNode } & (
   | { variant?: 'full'; store: Store }
   // `priority`: the first card on a list, whose photo is the page's largest paint (eager, the rest lazy).
   // `to`: where the row goes (default the store's page; `/manage` points it at the store's management).
@@ -62,7 +63,7 @@ function Rating({ rating, className }: { rating: StoreRating | null; className?:
 
 /**
  * `full`: the store page's card, over the paprika field so the storefront photo becomes the hunger cue.
- * `compact`: one row of the store list, the whole card a link to the store's page.
+ * `compact`: one row of the store list, a link to the store's page with the `action` beside it.
  */
 export function StoreCard(props: StoreCardProps) {
   // The 400px file first; the store page's wide photo sharpens in the background (lib/useSharperPhoto.ts).
@@ -71,53 +72,59 @@ export function StoreCard(props: StoreCardProps) {
   const [broken, setBroken] = useState<string | null>(null);
   const photo = src === broken ? null : src;
   if (props.variant === 'compact') {
-    const { store, priority = false, className, to = `/s/${store.slug}` } = props;
+    const { store, priority = false, className, to = `/s/${store.slug}`, action } = props;
     const { tags = [], highlight } = props;
     return (
-      <Link
-        to={to}
+      <div
         className={cn(
-          // Wraps at large text: the rem-sized photo and chevron once squeezed the name to 0px at 200%.
-          cardClasses('flex min-h-11 flex-wrap items-center gap-3 p-3 active:bg-surface-2', 'tile'),
+          cardClasses('flex flex-wrap items-center has-[a:active]:bg-surface-2', 'tile'),
           className,
         )}
       >
-        <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-surface-2">
-          {photo && (
-            <img
-              ref={attach}
-              src={photo}
-              onError={() => setBroken(photo)}
-              {...(priority ? LCP_IMAGE_PROPS : { loading: 'lazy', decoding: 'async' })}
-              alt=""
-              className="h-full w-full object-cover"
+        <Link
+          to={to}
+          // Wraps at large text: the rem-sized photo and chevron once squeezed the name to 0px at 200%.
+          className="flex min-h-11 min-w-0 flex-1 basis-0 flex-wrap items-center gap-3 rounded-tile p-3"
+        >
+          <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-surface-2">
+            {photo && (
+              <img
+                ref={attach}
+                src={photo}
+                onError={() => setBroken(photo)}
+                {...(priority ? LCP_IMAGE_PROPS : { loading: 'lazy', decoding: 'async' })}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            )}
+          </div>
+          <div className="min-w-0 flex-1 basis-32">
+            <h3 className="truncate text-base font-extrabold leading-tight">
+              <Marked text={store.name} ranges={highlight?.name} />
+            </h3>
+            {store.area && (
+              <p className="mt-0.5 truncate text-sm text-muted">
+                <Marked text={store.area} ranges={highlight?.area} />
+              </p>
+            )}
+            {tags.length > 0 && (
+              <p className="mt-0.5 truncate text-caption text-muted">{tags.join(' · ')}</p>
+            )}
+            <Rating rating={store.rating} className="mt-0.5" />
+            <OpenPill
+              state={store.openState}
+              label={store.openLabel}
+              className="mt-2 border border-line/70"
             />
-          )}
-        </div>
-        <div className="min-w-0 flex-1 basis-32">
-          <h3 className="truncate text-base font-extrabold leading-tight">
-            <Marked text={store.name} ranges={highlight?.name} />
-          </h3>
-          {store.area && (
-            <p className="mt-0.5 truncate text-sm text-muted">
-              <Marked text={store.area} ranges={highlight?.area} />
-            </p>
-          )}
-          {tags.length > 0 && (
-            <p className="mt-0.5 truncate text-caption text-muted">{tags.join(' · ')}</p>
-          )}
-          <Rating rating={store.rating} className="mt-0.5" />
-          <OpenPill
-            state={store.openState}
-            label={store.openLabel}
-            className="mt-2 border border-line/70"
-          />
-        </div>
-        <ChevronRight className="h-5 w-5 shrink-0 text-muted" aria-hidden />
-      </Link>
+          </div>
+          {/* The action stands where the chevron would: a phone's row has room for one of them. */}
+          {!action && <ChevronRight className="h-5 w-5 shrink-0 text-muted" aria-hidden />}
+        </Link>
+        {action}
+      </div>
     );
   }
-  const { store, className } = props;
+  const { store, className, action } = props;
   return (
     <Card
       as="section"
@@ -143,7 +150,12 @@ export function StoreCard(props: StoreCardProps) {
         />
       </div>
       <div className="p-5">
-        <h2 className="text-2xl font-extrabold leading-tight">{store.name}</h2>
+        <div className="flex flex-wrap items-start">
+          <h2 className="min-w-0 flex-1 basis-40 text-2xl font-extrabold leading-tight wrap-anywhere">
+            {store.name}
+          </h2>
+          {action}
+        </div>
         <p className="mt-1 text-body text-muted">{store.tagline}</p>
         <Rating rating={store.rating} className="mt-2" />
         <div className="mt-4 inline-flex h-9 items-center gap-2 rounded-full bg-brand-50 pl-1.5 pr-3.5 text-sm font-semibold text-brand-600">

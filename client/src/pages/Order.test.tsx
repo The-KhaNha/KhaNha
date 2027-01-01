@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Order, OrderStatus } from '../types/api';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Order, OrderStatus, User } from '../types/api';
 
 const now = new Date().toISOString();
 const order = (status: OrderStatus): Order => ({
@@ -75,7 +75,20 @@ vi.mock('../features/reviews/ReviewCard', () => ({
     </button>
   ),
 }));
+const favourites = vi.hoisted(() => ({
+  fetchFavouriteStores: vi.fn(),
+  addFavouriteStore: vi.fn(),
+  removeFavouriteStore: vi.fn(),
+}));
+vi.mock('../services/favourites', () => favourites);
+vi.mock('../features/config/useConfig', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../features/config/useConfig')>();
+  const { CONFIG_FALLBACK } = await import('../features/config/fallbacks');
+  const config = { ...CONFIG_FALLBACK, features: { ...CONFIG_FALLBACK.features, discovery: true } };
+  return { ...real, useConfig: () => config };
+});
 const { OrderPage } = await import('./Order');
+const { useAuthStore } = await import('../features/auth/authStore');
 
 const page = () => (
   <MemoryRouter>
@@ -270,5 +283,65 @@ describe('OrderPage rating', () => {
     fireEvent.click(screen.getByText('rate'));
     expect(state.mutate).toHaveBeenCalledTimes(1);
     expect(state.retry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('OrderPage: suggesting My restaurants', () => {
+  const question = () => screen.queryByRole('heading', { name: /to My restaurants\?$/ });
+  const answer = (storeIds: string[], suggestedStoreIds: string[]) =>
+    favourites.fetchFavouriteStores.mockResolvedValue({ storeIds, suggestedStoreIds });
+  const read = () => act(() => Promise.resolve());
+
+  beforeEach(() => {
+    localStorage.clear();
+    useAuthStore.setState({ user: { id: 'u1' } as User, token: 't' });
+    favourites.fetchFavouriteStores.mockReset();
+    favourites.addFavouriteStore.mockReset().mockResolvedValue(undefined);
+    answer([], ['s1']);
+    state.order = order('COLLECTED');
+  });
+  afterEach(() => useAuthStore.setState({ user: null, token: null }));
+
+  it('asks once: Add keeps the store and it is not asked again', async () => {
+    const first = render(page());
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    await read();
+    expect(favourites.addFavouriteStore).toHaveBeenCalledWith('s1');
+    expect(question()).toBeNull();
+    expect(screen.getByText('Campus Cafe added to My restaurants')).toBeInTheDocument();
+    first.unmount();
+    render(page());
+    await read();
+    expect(question()).toBeNull();
+  });
+
+  it('remembers "Not now" for the store on this device', async () => {
+    const first = render(page());
+    fireEvent.click(await screen.findByRole('button', { name: 'Not now' }));
+    expect(question()).toBeNull();
+    first.unmount();
+    render(page());
+    await read();
+    expect(question()).toBeNull();
+    expect(favourites.addFavouriteStore).not.toHaveBeenCalled();
+  });
+
+  it('never asks for a store already kept, or one not suggested', async () => {
+    answer(['s1'], ['s1']);
+    const kept = render(page());
+    await read();
+    expect(question()).toBeNull();
+    kept.unmount();
+    answer([], ['s2']);
+    render(page());
+    await read();
+    expect(question()).toBeNull();
+  });
+
+  it('reads nothing while the order is still on its way', async () => {
+    state.order = order('PREPARING');
+    render(page());
+    await read();
+    expect(favourites.fetchFavouriteStores).not.toHaveBeenCalled();
   });
 });

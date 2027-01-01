@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { StoreSummary } from '../../types/api';
-import { cartHoldsOtherStore, foldText, groupByArea, searchStores } from './storeRules';
+import {
+  cartHoldsOtherStore,
+  foldText,
+  groupByArea,
+  homeSections,
+  searchStores,
+} from './storeRules';
 
 const s = (id: string, area: string | null) => ({ id, area }) as StoreSummary;
 
@@ -74,5 +80,29 @@ describe('searchStores', () => {
     const decomposed = [row('Cafe\u0301 X', null, 'b')];
     const [other] = searchStores(decomposed, 'cafe', labels);
     expect(decomposed[0]!.name.slice(...other!.highlight.name[0]!)).toBe('Cafe\u0301');
+  });
+});
+
+describe('homeSections', () => {
+  const at = (id: string, area: string | null, isOpen = true) =>
+    ({ id, area, isOpen }) as StoreSummary;
+  const stores = [at('a', 'North'), at('b', 'South'), at('c', null), at('d', 'North', false)];
+  const shape = (favouriteIds: string[]) =>
+    homeSections(stores, favouriteIds).map((section) => [
+      section.kind === 'mine' ? 'mine' : section.area,
+      section.stores.map((store) => store.id),
+    ]);
+
+  it('lists My restaurants first, in their order, with no store drawn twice', () => {
+    expect(shape(['c', 'a', 'c'])).toEqual([
+      ['mine', ['c', 'a']],
+      ['South', ['b']],
+      ['North', ['d']],
+    ]);
+  });
+
+  it('sinks a closed favourite and skips one the public list does not hold', () => {
+    expect(shape(['d', 'gone', 'b'])[0]).toEqual(['mine', ['b', 'd']]);
+    expect(shape(['gone'])).toEqual(shape([]));
   });
 });

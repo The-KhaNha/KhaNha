@@ -17,6 +17,27 @@ export function groupByArea(stores: StoreSummary[]): AreaGroup[] {
   ];
 }
 
+export type HomeSection = { kind: 'mine'; stores: StoreSummary[] } | ({ kind: 'area' } & AreaGroup);
+
+/**
+ * The home page's sections in order, no store in two: My restaurants (the order of `favouriteIds`, open ones first; an
+ * id the public list does not hold is left out), then the rest by area.
+ */
+export function homeSections(stores: StoreSummary[], favouriteIds: string[]): HomeSection[] {
+  const byId = new Map(stores.map((store) => [store.id, store]));
+  const mine = [...new Set(favouriteIds)]
+    .flatMap((id) => byId.get(id) ?? [])
+    .sort((a, b) => Number(b.isOpen) - Number(a.isOpen));
+  const kept = new Set(mine.map((store) => store.id));
+  return [
+    ...(mine.length ? [{ kind: 'mine' as const, stores: mine }] : []),
+    ...groupByArea(stores.filter((store) => !kept.has(store.id))).map((group) => ({
+      kind: 'area' as const,
+      ...group,
+    })),
+  ];
+}
+
 /**
  * Whether the cart holds items of another store than `storeId`. An empty cart belongs to no one. A menu's limits and
  * stock are applied to the cart only when this is false, and adding asks for confirmation when it is true.

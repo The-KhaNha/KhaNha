@@ -1,12 +1,14 @@
 import { useParams } from 'react-router-dom';
 import { ChefHat, PackageCheck, ShoppingBag, type LucideIcon } from 'lucide-react';
 import { ErrorState } from '../components/ErrorState';
+import { FavouriteButton } from '../components/FavouriteButton';
 import { cardClasses } from '../components/Card';
 import { NotFoundPage } from './NotFound';
 import { PoliciesLink } from '../components/PoliciesLink';
 import { StoreCard, StoreCardSkeleton } from '../components/StoreCard';
 import { StoreReviews } from '../features/reviews/StoreReviews';
 import { HomeHero } from '../features/stores/HomeHero';
+import { useFavouriteStores } from '../features/stores/useFavouriteStores';
 import { useStoreByRef } from '../features/stores/useStores';
 
 const steps: { icon: LucideIcon; title: string; copy: string }[] = [
@@ -25,6 +27,7 @@ export function HomePage() {
   // With its stars: `reviews` is decided per café and person, so /api/config's value (decided for nobody) cannot say
   // whether this café takes ratings (flag-rules.safe.test.ts). A café below ratingMinCount shows neither yet.
   const reviewsOn = Boolean(store?.rating);
+  const favourites = useFavouriteStores();
 
   return (
     // No page-level fade: the store card's cover is the page's largest paint, and a fading ancestor delays it.
@@ -47,7 +50,10 @@ export function HomePage() {
         ) : (
           store && (
             <>
-              <StoreCard store={store} />
+              <StoreCard
+                store={store}
+                action={favourites.on && <FavouriteButton store={store} favourites={favourites} />}
+              />
               {/* Saved copy shown, refresh failed: keep it, but say so. */}
               {error && (
                 <ErrorState

@@ -14,6 +14,7 @@ import { clearSessionDraft } from '../../lib/sessionDraft';
 import { useCheckoutDraftStore } from '../checkout/checkoutDraftStore';
 import { useCheckoutKeyStore } from '../checkout/checkoutKeyStore';
 import { clearSavedFeatures } from '../stores/savedFeatures';
+import { clearFavouriteMemory } from '../stores/favouriteMemory';
 import { useCartStore } from '../cart/cartStore';
 
 /** The sign-up form's draft (pages/Register.tsx): typed before any account exists. */
@@ -328,6 +329,8 @@ useAuthStore.subscribe((state, previous) => {
   clearSessionDraft(STORE_SEARCH_DRAFT_KEY);
   // The café features were evaluated for the previous person (their role at each store).
   clearSavedFeatures();
+  // How many restaurants they kept, and which suggestions they answered.
+  clearFavouriteMemory();
   // The staff shell's memory names the stores the previous person works at.
   forgetShellMemory();
 });

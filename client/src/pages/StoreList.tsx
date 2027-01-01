@@ -1,24 +1,30 @@
-import { useDeferredValue, useRef } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { SearchX, Store as StoreIcon, X } from 'lucide-react';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
+import { FavouriteButton } from '../components/FavouriteButton';
 import { IconButton } from '../components/IconButton';
 import { Input } from '../components/Input';
 import { PoliciesLink } from '../components/PoliciesLink';
+import { Skeleton } from '../components/Skeleton';
 import { StoreBanner } from '../components/StoreBanner';
 import { StoreCard, StoreCardSkeleton } from '../components/StoreCard';
 import { STORE_SEARCH_DRAFT_KEY } from '../features/auth/authStore';
 import { useConfig } from '../features/config/useConfig';
+import { readFavouriteCount, rememberFavouriteCount } from '../features/stores/favouriteMemory';
 import { HomeHero } from '../features/stores/HomeHero';
-import { groupByArea, searchStores } from '../features/stores/storeRules';
+import { homeSections, searchStores } from '../features/stores/storeRules';
+import { useFavouriteStores } from '../features/stores/useFavouriteStores';
 import { useStores } from '../features/stores/useStores';
 import { useSessionDraft } from '../lib/sessionDraft';
 
 /** Presentation constant: fewer stores than this are all in view, so there is nothing to search. */
 const SEARCH_FROM_STORES = 6;
 const NO_QUERY = { q: '' };
+/** Presentation constant: My restaurants shows this many before "Show all". */
+const MINE_SHOWN = 3;
 
 /**
  * `/`: the pitch, then the stores grouped by area below it (not overlapping it: an area heading on the paprika could
@@ -37,6 +43,28 @@ export function StoreListPage() {
     features.discovery ? ids.flatMap((id) => tagLabels.get(id) ?? []) : [];
   const matches =
     searchable && query.trim() ? searchStores(stores ?? [], query, tagLabels) : undefined;
+  const favourites = useFavouriteStores();
+  const [showAll, setShowAll] = useState(false);
+  const sections = homeSections(stores ?? [], favourites.storeIds);
+  const mineCount = sections[0]?.kind === 'mine' ? sections[0].stores.length : 0;
+  // The space My restaurants will take, from what the last visit drew, so the list below does not jump.
+  const holding = favourites.isLoading ? readFavouriteCount() : 0;
+  useEffect(() => {
+    if (favourites.loaded && stores) rememberFavouriteCount(mineCount);
+  }, [favourites.loaded, stores, mineCount]);
+  const heart = (store: { id: string; name: string }) =>
+    favourites.on && <FavouriteButton store={store} favourites={favourites} />;
+  const held = holding > 0 && (
+    <div className="mb-6" aria-busy aria-label="Loading My restaurants">
+      <h2 className="eyebrow mb-3 text-muted">My restaurants</h2>
+      <div className="space-y-3">
+        {Array.from({ length: Math.min(holding, MINE_SHOWN) }, (_, i) => (
+          <StoreCardSkeleton key={i} variant="compact" />
+        ))}
+        {holding > MINE_SHOWN && <Skeleton className="h-11 w-full rounded-control" />}
+      </div>
+    </div>
+  );
   const clearSearch = () => {
     setSearch(NO_QUERY);
     searchBox.current?.focus();
@@ -55,11 +83,14 @@ export function StoreListPage() {
       {banner && <StoreBanner slides={banner} />}
       <div className="mt-5">
         {isLoading ? (
-          <div className="space-y-3" aria-busy aria-label="Loading stores">
-            {[0, 1, 2].map((i) => (
-              <StoreCardSkeleton key={i} variant="compact" />
-            ))}
-          </div>
+          <>
+            {held}
+            <div className="space-y-3" aria-busy aria-label="Loading stores">
+              {[0, 1, 2].map((i) => (
+                <StoreCardSkeleton key={i} variant="compact" />
+              ))}
+            </div>
+          </>
         ) : error && !stores?.length ? (
           <ErrorState
             compact
@@ -138,31 +169,54 @@ export function StoreListPage() {
                         tags={labelsOf(store.tags)}
                         highlight={highlight}
                         priority={i === 0}
+                        action={heart(store)}
                       />
                     </li>
                   ))}
                 </ul>
               )}
-              {(matches ? [] : groupByArea(stores)).map((group, g) => (
-                <section
-                  key={group.area === null ? 'no-area' : `area:${group.area}`}
-                  className={g > 0 ? 'mt-6' : undefined}
-                >
-                  {group.area && <h2 className="eyebrow mb-3 text-muted">{group.area}</h2>}
-                  <ul className="space-y-3">
-                    {group.stores.map((store, i) => (
-                      <li key={store.id}>
-                        <StoreCard
-                          variant="compact"
-                          store={store}
-                          tags={labelsOf(store.tags)}
-                          priority={g === 0 && i === 0}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
+              {!matches && held}
+              {(matches ? [] : sections).map((section, g) => {
+                const mine = section.kind === 'mine';
+                // Stores without an area need a heading only when they would read as part of My restaurants.
+                const title =
+                  section.kind === 'mine'
+                    ? 'My restaurants'
+                    : (section.area ?? (mineCount > 0 && g === 1 ? 'More restaurants' : null));
+                return (
+                  <section
+                    key={section.kind === 'mine' ? 'mine' : `area:${JSON.stringify(section.area)}`}
+                    className={g > 0 ? 'mt-6' : undefined}
+                  >
+                    {title && <h2 className="eyebrow mb-3 text-muted">{title}</h2>}
+                    <ul className="space-y-3">
+                      {section.stores
+                        .slice(0, mine && !showAll ? MINE_SHOWN : undefined)
+                        .map((store, i) => (
+                          <li key={store.id}>
+                            <StoreCard
+                              variant="compact"
+                              store={store}
+                              tags={labelsOf(store.tags)}
+                              priority={g === 0 && i === 0}
+                              action={heart(store)}
+                            />
+                          </li>
+                        ))}
+                    </ul>
+                    {mine && !showAll && section.stores.length > MINE_SHOWN && (
+                      <Button
+                        variant="secondary"
+                        fullWidth
+                        className="mt-3"
+                        onClick={() => setShowAll(true)}
+                      >
+                        Show all ({section.stores.length})
+                      </Button>
+                    )}
+                  </section>
+                );
+              })}
             </>
           )
         )}

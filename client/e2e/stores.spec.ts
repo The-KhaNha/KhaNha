@@ -53,3 +53,32 @@ test('search narrows the home page with no request, and still does offline', asy
   await box.fill('dosa');
   await expect(page.getByRole('heading', { level: 3 })).toHaveText(['Dosa Corner']);
 });
+
+test('a heart keeps a store in My restaurants, first on the home page after a reload', async ({
+  page,
+}) => {
+  const stores = ['Bistro', 'Canteen'].map((name, i) =>
+    summary({ ...store, id: `s${i}`, slug: `s${i}`, name }),
+  );
+  const kept: string[] = [];
+  await signIn(page, 'CUSTOMER');
+  await page.route('**/api/config', (route) =>
+    route.fulfill({ json: { ...config, features: { ...config.features, discovery: true } } }),
+  );
+  await page.route('**/api/stores', (route) => route.fulfill({ json: { stores } }));
+  await page.route('**/api/me/favourite-stores', (route) =>
+    route.fulfill({ json: { storeIds: kept, suggestedStoreIds: [] } }),
+  );
+  await page.route('**/api/me/favourite-stores/*', (route) => {
+    kept.push(new URL(route.request().url()).pathname.split('/').pop()!);
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add Canteen to My restaurants' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Remove Canteen from My restaurants' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'My restaurants' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 3 })).toHaveText(['Canteen', 'Bistro']);
+});
