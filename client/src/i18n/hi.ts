@@ -1071,7 +1071,6 @@ const hi: Record<string, string> = {
   'Expense not found.': 'खर्च नहीं मिला।',
   Cuisine: 'खाने का प्रकार',
   'Choose up to {count}.': 'ज़्यादा से ज़्यादा {count} चुनें।',
-  Location: 'जगह',
   'Customers who choose ‘Near you’ see how far you are.':
     '‘Near you’ चुनने वाले ग्राहक देखते हैं कि आप कितनी दूर हैं।',
   'Use this device’s location': 'इस डिवाइस की जगह लें',
