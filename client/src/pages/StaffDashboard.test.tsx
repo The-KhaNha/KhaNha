@@ -144,7 +144,6 @@ vi.mock('../features/whatsapp/useChats', () => ({
     };
   },
 }));
-vi.mock('../features/whatsapp/WhatsAppInbox', () => ({ default: () => <p>The inbox</p> }));
 vi.mock('../features/stores/useStores', () => ({
   useStores: () => ({
     stores: null,
@@ -643,7 +642,7 @@ describe('starting an order from a batch (P7-B.8)', () => {
   });
 });
 
-describe('the WhatsApp tab', () => {
+describe('the WhatsApp link', () => {
   const features = settingsRead.current.features;
   afterEach(() => {
     settingsRead.current.features = features;
@@ -676,10 +675,10 @@ describe('the WhatsApp tab', () => {
     settingsRead.current.features = { ...features, whatsapp_chat: true };
     chatsRead.data = { inbox: false, chats: [] };
     renderBoard();
-    expect(screen.queryByRole('button', { name: /WhatsApp/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /WhatsApp/ })).not.toBeInTheDocument();
   });
 
-  it('counts the chats waiting and swaps the board for the inbox', async () => {
+  it('links to the chats page with the count waiting', () => {
     settingsRead.current.features = { ...features, whatsapp_chat: true };
     // Only the chats the staff have count (P16 lists the bot's too).
     chatsRead.data = {
@@ -687,10 +686,10 @@ describe('the WhatsApp tab', () => {
       chats: [{ mode: 'STAFF' }, { mode: 'BOT' }, { mode: 'STAFF' }],
     };
     renderBoard();
-    act(() => screen.getByRole('button', { name: 'WhatsApp (2)' }).click());
-    expect(await screen.findByText('The inbox')).toBeInTheDocument();
-    act(() => screen.getByRole('button', { name: 'Orders' }).click());
-    expect(screen.queryByText('The inbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'WhatsApp (2)' })).toHaveAttribute(
+      'href',
+      '/staff/cafe/chats',
+    );
   });
 
   it('shows the chats load error with a retry before any answer', () => {
@@ -700,17 +699,6 @@ describe('the WhatsApp tab', () => {
     expect(screen.getByText("Can't load the WhatsApp chats")).toBeInTheDocument();
     act(() => screen.getByRole('button', { name: /Retry/ }).click());
     expect(chatsRead.reload).toHaveBeenCalled();
-  });
-
-  it('keeps an open inbox mounted when a poll reports the inbox off', async () => {
-    settingsRead.current.features = { ...features, whatsapp_chat: true };
-    chatsRead.data = { inbox: true, chats: [] };
-    const poll = renderBoard();
-    act(() => screen.getByRole('button', { name: 'WhatsApp' }).click());
-    expect(await screen.findByText('The inbox')).toBeInTheDocument();
-    chatsRead.data = { inbox: false, chats: [] };
-    poll();
-    expect(screen.getByText('The inbox')).toBeInTheDocument();
   });
 });
 

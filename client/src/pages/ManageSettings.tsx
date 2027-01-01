@@ -68,7 +68,7 @@ export function ManageSettingsTab({ storeId }: { storeId: string }) {
           on={data.whatsappInboxEnabled}
           title={tr('WhatsApp inbox')}
           body={tr(
-            'On: customers who tap “Message the café” on WhatsApp write to the WhatsApp tab of the board.',
+            'On: customers who tap “Message the café” on WhatsApp write to the café’s WhatsApp chats, opened from the board.',
           )}
           // Each save merges only the field it owns, so a late response cannot restore another's stale value.
           onSaved={(s) => mutate((d) => ({ ...d, whatsappInboxEnabled: s.whatsappInboxEnabled }))}

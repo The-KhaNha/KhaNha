@@ -1095,7 +1095,7 @@ flowchart LR
   W -->|anything else| B[botTurn, pure]
   B -->|My orders, Report a problem| S[order.service / complaint.service as the linked profile]
   B -->|Message the café| X{inbox on? own number?}
-  X -->|inbox| I[chat STAFF: the board WhatsApp tab answers]
+  X -->|inbox| I[chat STAFF: the staff chats page answers]
   X -->|own number| N[wa.me link to the café own number]
   B -->|Order in WhatsApp| C[chat cart: items and quantities, no price]
   C -->|Review and pay| H[cart_handoffs: one-time link, cart kept until opened]
