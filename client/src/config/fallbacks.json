@@ -12,7 +12,8 @@
     "reviews": false,
     "usuals": false,
     "whatsapp_chat": true,
-    "whatsapp_ordering": true
+    "whatsapp_ordering": true,
+    "discovery": false
   },
   "payment": null,
   "limits": {
@@ -44,6 +45,100 @@
     "sellerName": "",
     "sellerAddress": "",
     "supportEmail": ""
+  },
+  "discovery": {
+    "radiusKm": 5,
+    "rankWeights": {
+      "distance": 50,
+      "rating": 30,
+      "popularity": 20
+    },
+    "tags": [
+      {
+        "id": "south-indian",
+        "label": "South Indian"
+      },
+      {
+        "id": "north-indian",
+        "label": "North Indian"
+      },
+      {
+        "id": "chinese",
+        "label": "Chinese"
+      },
+      {
+        "id": "street-food",
+        "label": "Street food"
+      },
+      {
+        "id": "snacks",
+        "label": "Snacks"
+      },
+      {
+        "id": "thali",
+        "label": "Thali"
+      },
+      {
+        "id": "biryani",
+        "label": "Biryani"
+      },
+      {
+        "id": "rolls",
+        "label": "Rolls"
+      },
+      {
+        "id": "momos",
+        "label": "Momos"
+      },
+      {
+        "id": "pizza",
+        "label": "Pizza"
+      },
+      {
+        "id": "burgers",
+        "label": "Burgers"
+      },
+      {
+        "id": "sandwiches",
+        "label": "Sandwiches"
+      },
+      {
+        "id": "breakfast",
+        "label": "Breakfast"
+      },
+      {
+        "id": "healthy",
+        "label": "Healthy"
+      },
+      {
+        "id": "cafe",
+        "label": "Cafe"
+      },
+      {
+        "id": "coffee",
+        "label": "Coffee"
+      },
+      {
+        "id": "tea",
+        "label": "Tea"
+      },
+      {
+        "id": "juices",
+        "label": "Juices and shakes"
+      },
+      {
+        "id": "bakery",
+        "label": "Bakery"
+      },
+      {
+        "id": "desserts",
+        "label": "Desserts"
+      },
+      {
+        "id": "ice-cream",
+        "label": "Ice cream"
+      }
+    ]
   },
   "validation": {
     "nameMin": 2,

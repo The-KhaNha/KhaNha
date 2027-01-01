@@ -67,7 +67,8 @@ measurements in `docs/PERF_BASELINE.md`. Check UI changes on a throttled 360px v
 Cache wherever it is safe, on both sides: on a slow, metered connection the fastest request is the one never made
 and the cheapest body is a 304. "Safe" means a stale copy can never mislead or leak: money, stock and order status
 are always confirmed by the server, and user-specific data is never cached where it can outlive a sign-out. Every
-new cached read ships with its invalidation and a test that fails without it. Server rules (headers, the TTL read
+new cached read ships with its invalidation and a test that fails without it. A person's own lists (My restaurants,
+usuals) are read per request and never cached or persisted. Server rules (headers, the TTL read
 cache, containers): `.claude/rules/backend.md` §2c. Client rules (persisted public data, storage keys, photos, lazy
 routes): `.claude/rules/frontend.md` §2c.
 

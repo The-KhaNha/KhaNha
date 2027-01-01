@@ -7,14 +7,14 @@ which pull requests, with which files, tests, docs and checks, and where P12 bui
 roadmap's text (each with its reason and what picks it up). When a PR merges, tick its box here and collapse its
 section to a sentence and links ([docs/README.md](../docs/README.md)).
 
-> **Status, 31 December 2026: planned; nothing is built.**
+> **Status, 1 January 2027: being built, as three PRs** (the user: "implement entire P12 in 3–7 PRs"; D1–D12 taken at
+> their defaults).
 >
-> Written against `dev` at `9d33e0fa`. What P12 leans on is already merged: the store list on `/` (P2.6), ratings on
-> the list (P7 PR 03, #382) and the analytics rollups (P7 PR 06, #379). P11 (QR ordering) is not built, so the one
-> step that needs it is [gated](#gated-as-an-outline).
->
-> The user has not reviewed this plan. Every row of [Decisions](#decisions) is a default the plan is written for;
-> the ones worth an answer before PR 01 starts are D1, D3, D5 and D8.
+> | PR  | Plan PRs | Theme                                                                                                                      | State       |
+> | --- | -------- | -------------------------------------------------------------------------------------------------------------------------- | ----------- |
+> | A   | 01 + 04  | Server: discovery fields, settings and My restaurants (both migrations in one PR, so only one schema PR is ever in flight) | open        |
+> | B   | 02 + 03  | Client: tags and location in Manage, search on the home page                                                               | not started |
+> | C   | 05 + 06  | Client: hearts, My restaurants, the suggestion, Near you                                                                   | not started |
 
 ## How the team works P12
 
@@ -148,7 +148,15 @@ verdict is named where the plan already knows it.
 
 ### PR 01 — Server: tags, location and popularity on the store list (P12.1, P12.2)
 
-- [ ] Merged
+- [ ] Merged (in PR A)
+
+**As built, where it differs from the text below:** `StoreDto` (the single store) does not gain the three fields:
+nothing on the store page reads them, and a bucket is a rank among the listed stores. Tags are stored as ids
+(`south-indian`), and `/api/config` sends `{ id, label }`, so a label can change and P14 translates labels only. The
+counts are summed in SQL (`store_collected_counts`): 200 stores × 7 days passes the Data API's 1000-row cap. The
+payload budget is 8 KB **gzipped** for twenty full rows (raw is about 12.7 KB; the API gzips every body of 1 KB or
+more). A listed store is visible to everyone, so another store's manager gets 403 on its profile, not 404. The three
+weights are sent together or not at all (zod), and the admin form sends all three when one changes.
 
 `/before-write`: schema-guard, expected EXTEND (three columns on `stores`, four on `site_settings`; no table).
 
@@ -194,7 +202,7 @@ tag shows on the next read, and the payload test is green.
 
 ### PR 02 — Client: cuisine tags and the café's location in Manage (P12.1, P12.2)
 
-- [ ] Merged
+- [ ] Merged (in PR B)
 
 `/before-write`: reuse-scout, expected REUSE for the tag picker (the chips the review sheet uses for its tags) and
 NO MATCH for the location hook.
@@ -222,7 +230,7 @@ next read.
 
 ### PR 03 — Client: search on the home page (P12.1)
 
-- [ ] Merged
+- [ ] Merged (in PR B)
 
 `/before-write`: reuse-scout, expected REUSE for the field (the staff board's search input) and EXTEND for
 `StoreCard` (a `highlight` prop).
@@ -250,7 +258,9 @@ INP trace would flag.
 
 ### PR 04 — Server: My restaurants (P12.3)
 
-- [ ] Merged
+- [ ] Merged (in PR A)
+
+**As built:** as written; a malformed id is 404 from the service (`isUuid`), not the params validator's 400.
 
 `/before-write`: schema-guard, expected NEW TABLE (`favourite_stores`); reuse-scout, expected REUSE of the
 `me.routes.ts` pattern and NO MATCH for a service.
@@ -260,7 +270,7 @@ INP trace would flag.
     to `service_role` only;
   - `site_settings.max_favourite_stores`;
   - `add_favourite_store(p_user_id, p_store_id)`: it locks the person's `profiles` row (so one person's adds
-    queue, and a deleted account writes nothing, as `submit_review` does), raises `P0001` `STORE_NOT_FOUND` unless
+    queue, and a deleted account writes nothing, as `submit_review` does), raises `P0001` `NOT_FOUND` unless
     the store is `ACTIVE` and not a template, returns at once when the pair exists, raises
     `FAVOURITES_LIMIT_REACHED` at the setting's count, then inserts;
   - `favourite_stores_of(p_user_id, p_now)`: the person's store ids, and the suggested ones (an `ACTIVE` store
@@ -294,7 +304,7 @@ Docs: `docs/SCHEMA.md`, `docs/API.md` (the three routes and the code), `docs/PER
 
 ### PR 05 — Client: the heart, the My restaurants section, the suggestion (P12.3)
 
-- [ ] Merged
+- [ ] Merged (in PR C)
 
 `/before-write`: reuse-scout, expected EXTEND (`StoreCard` gains an `action` slot; `IconButton` gains
 `aria-pressed`) and NO MATCH for the hook.
@@ -333,7 +343,7 @@ same account on a second device sees it, and with the network cut the heart empt
 
 ### PR 06 — Client: Near you (P12.2)
 
-- [ ] Merged
+- [ ] Merged (in PR C)
 
 `/before-write`: reuse-scout, expected REUSE (`useGeolocation` from PR 02) and EXTEND (`storeRules.ts`).
 

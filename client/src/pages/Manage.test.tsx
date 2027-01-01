@@ -24,6 +24,9 @@ const summary = (id: string, brandId = 'b1'): StoreSummary => ({
   nextChangeAt: null,
   openLabel: null,
   rating: null,
+  tags: [],
+  location: null,
+  popularity: 0,
 });
 const user = (over: Partial<User>): User => ({
   id: 'u',
@@ -65,6 +68,8 @@ const managedStore = (id: string, over: Partial<ManagedStore> = {}): ManagedStor
   description: '',
   imageUrl: null,
   createdAt: '',
+  tags: [],
+  location: null,
   ...over,
 });
 const brand = { id: 'b1', name: 'Brew', slug: 'b1', status: 'ACTIVE' as const };

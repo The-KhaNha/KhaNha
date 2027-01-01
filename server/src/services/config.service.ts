@@ -1,3 +1,4 @@
+import { STORE_TAGS } from '../domain/discovery';
 import type { ConfigDto } from '../types/api';
 import { env } from '../utils/env';
 import { IntegrationError } from '../utils/errors';
@@ -95,6 +96,15 @@ export async function getConfig(): Promise<ConfigDto> {
       sellerName: settings.seller_legal_name,
       sellerAddress: settings.seller_address,
       supportEmail: settings.support_email,
+    },
+    discovery: {
+      radiusKm: settings.discovery_radius_km,
+      rankWeights: {
+        distance: settings.store_rank_weight_distance,
+        rating: settings.store_rank_weight_rating,
+        popularity: settings.store_rank_weight_popularity,
+      },
+      tags: STORE_TAGS.map(({ id, label }) => ({ id, label })),
     },
     // All three keys or none (utils/env.ts); only the public one ever leaves the server.
     push:

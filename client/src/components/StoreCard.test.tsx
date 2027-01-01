@@ -2,13 +2,17 @@ import { STANDARD_POLICY } from '../test/fixtures';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Store } from '../types/api';
+import type { Store, StoreSummary } from '../types/api';
 import { StoreCard } from './StoreCard';
 import { OpenPill } from './OpenPill';
 
-const store: Store = {
+// Both variants render it: a full store, with the list row's fields too.
+const store: Store & StoreSummary = {
   allowOrderNotes: true,
   rating: null,
+  tags: [],
+  location: null,
+  popularity: 0,
   id: 's1',
   slug: 'cafe',
   brand: { id: 'b1', name: 'Cafe', slug: 'cafe' },

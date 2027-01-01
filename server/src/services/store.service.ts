@@ -1,3 +1,4 @@
+import { POPULARITY_DAYS, popularityBuckets, type PopularityBucket } from '../domain/discovery';
 import { STORE_LIST_MAX } from '../schemas/limits';
 import {
   namesMatch,
@@ -111,7 +112,11 @@ export async function listStores(area?: string): Promise<StoreSummaryDto[]> {
       logger.warn({ shown: STORE_LIST_MAX }, 'Store list truncated');
     // Computed here, so a listed state is at most PUBLIC_READ_TTL_MS old (the entry is rebuilt after that).
     const ids = data.map((store) => store.id);
-    const [schedules, ratings] = await Promise.all([getSchedules(ids), storeRatings(ids)]);
+    const [schedules, ratings, popularity] = await Promise.all([
+      getSchedules(ids),
+      storeRatings(ids),
+      storePopularity(ids),
+    ]);
     return data.map((store) =>
       toStoreSummaryDto(
         store,
@@ -119,10 +124,27 @@ export async function listStores(area?: string): Promise<StoreSummaryDto[]> {
           computeOpenState(store, schedules.get(store.id) ?? { hours: [], exceptions: [] }),
         ),
         ratings.get(store.id) ?? null,
+        popularity.get(store.id) ?? 0,
       ),
     );
   });
   return area === undefined ? all : all.filter((store) => store.area === area);
+}
+
+/**
+ * Each listed store's popularity bucket (P12) from its collected orders over the last POPULARITY_DAYS business days of
+ * the nightly rollup. Inside the list's cached entry: the figure moves once a day, so no write invalidates it.
+ */
+async function storePopularity(ids: string[]): Promise<Map<string, PopularityBucket>> {
+  // Today and the six days before it: exactly POPULARITY_DAYS business dates (no later one exists yet).
+  const since = new Date();
+  since.setUTCDate(since.getUTCDate() - (POPULARITY_DAYS - 1));
+  const { data } = await supabaseAdmin
+    .rpc('store_collected_counts', { p_store_ids: ids, p_since: since.toISOString().slice(0, 10) })
+    .throwOnError();
+  const counts = new Map<string, number>(ids.map((id) => [id, 0]));
+  for (const row of data) counts.set(row.store_id, row.collected);
+  return popularityBuckets(counts);
 }
 
 /** Every cached read a store's profile, status or policy shows in: its row, the public list, and its menus. */
@@ -140,8 +162,9 @@ const PROFILE_COLUMN = {
   addressLine: 'address_line',
   contactPhone: 'contact_phone',
   supportWhatsappNumber: 'support_whatsapp_number',
+  tags: 'tags',
 } as const satisfies Record<
-  Exclude<keyof UpdateStoreProfileInput, 'imageUploadId'>,
+  Exclude<keyof UpdateStoreProfileInput, 'imageUploadId' | 'location'>,
   keyof Tables<'stores'>
 >;
 
@@ -159,6 +182,11 @@ export async function updateStoreProfile(
   for (const [field, column] of Object.entries(PROFILE_COLUMN)) {
     const value = input[field as keyof typeof PROFILE_COLUMN];
     if (value !== undefined) Object.assign(update, { [column]: value });
+  }
+  if (input.location !== undefined) {
+    const round = (value: number) => Math.round(value * 1e5) / 1e5;
+    update.latitude = input.location && round(input.location.lat);
+    update.longitude = input.location && round(input.location.lng);
   }
   // A store keeps its widest variant's URL only: the client derives the narrower one from it (lib/photo.ts photoSrcSet).
   const photo = await photoRow(storeId, input.imageUploadId);
