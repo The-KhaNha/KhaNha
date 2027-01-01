@@ -1,20 +1,52 @@
+import { useDeferredValue, useRef } from 'react';
 import { Navigate } from 'react-router-dom';
-import { Store as StoreIcon } from 'lucide-react';
+import { SearchX, Store as StoreIcon, X } from 'lucide-react';
+import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
+import { IconButton } from '../components/IconButton';
+import { Input } from '../components/Input';
 import { PoliciesLink } from '../components/PoliciesLink';
 import { StoreBanner } from '../components/StoreBanner';
 import { StoreCard, StoreCardSkeleton } from '../components/StoreCard';
+import { selectUser, STORE_SEARCH_DRAFT_KEY, useAuthStore } from '../features/auth/authStore';
+import { useConfig } from '../features/config/useConfig';
 import { HomeHero } from '../features/stores/HomeHero';
-import { groupByArea } from '../features/stores/storeRules';
+import { groupByArea, searchStores } from '../features/stores/storeRules';
 import { useStores } from '../features/stores/useStores';
+import { useSessionDraft } from '../lib/sessionDraft';
+
+/** Presentation constant: fewer stores than this are all in view, so there is nothing to search. */
+const SEARCH_FROM_STORES = 6;
+const NO_QUERY = { q: '' };
+
+/** Keyed on the account: a session that changes under the open page must not keep the previous person's search. */
+export function StoreListPage() {
+  const userId = useAuthStore((s) => selectUser(s)?.id);
+  return <StoreList key={userId} />;
+}
 
 /**
  * `/`: the pitch, then the stores grouped by area below it (not overlapping it: an area heading on the paprika could
  * not be read). With one active store there is nothing to choose, so the visitor goes straight to its page.
  */
-export function StoreListPage() {
+function StoreList() {
   const { stores, banner, isLoading, error, retry, updatedAt } = useStores();
+  const { features, discovery } = useConfig();
+  const [{ q }, setSearch] = useSessionDraft(STORE_SEARCH_DRAFT_KEY, NO_QUERY);
+  const query = useDeferredValue(q);
+  const searchBox = useRef<HTMLInputElement>(null);
+  // Filtered here from the list already loaded: a search sends nothing and works on the saved copy.
+  const searchable = !!features.discovery && (stores?.length ?? 0) >= SEARCH_FROM_STORES;
+  const tagLabels = new Map(discovery.tags.map((tag) => [tag.id, tag.label]));
+  const labelsOf = (ids: string[]) =>
+    features.discovery ? ids.flatMap((id) => tagLabels.get(id) ?? []) : [];
+  const matches =
+    searchable && query.trim() ? searchStores(stores ?? [], query, tagLabels) : undefined;
+  const clearSearch = () => {
+    setSearch(NO_QUERY);
+    searchBox.current?.focus();
+  };
 
   // Only on a fresh answer: leaving on a saved one would drop the refresh, and the saved list would never learn of a
   // second store.
@@ -63,7 +95,61 @@ export function StoreListPage() {
                   unreachable={error.isUnreachable}
                 />
               )}
-              {groupByArea(stores).map((group, g) => (
+              {searchable && (
+                <div className="mb-4 flex items-end gap-1">
+                  <Input
+                    ref={searchBox}
+                    label="Search restaurants"
+                    type="search"
+                    enterKeyHint="search"
+                    placeholder="Name, area or cuisine"
+                    value={q}
+                    maxLength={60}
+                    onChange={(e) => setSearch({ q: e.target.value })}
+                    className="min-w-0 flex-1 [&_input::-webkit-search-cancel-button]:hidden"
+                  />
+                  {q && (
+                    <IconButton
+                      label="Clear search"
+                      className="mb-0.5"
+                      onClick={clearSearch}
+                      icon={<X className="h-5 w-5" aria-hidden />}
+                    />
+                  )}
+                </div>
+              )}
+              {searchable && (
+                <p role="status" className="sr-only">
+                  {matches ? `${matches.length} found` : ''}
+                </p>
+              )}
+              {matches?.length === 0 && (
+                <EmptyState
+                  icon={SearchX}
+                  title={`No restaurants match '${query.trim()}'`}
+                  action={
+                    <Button variant="secondary" onClick={clearSearch}>
+                      Clear
+                    </Button>
+                  }
+                />
+              )}
+              {matches && (
+                <ul className="space-y-3">
+                  {matches.map(({ store, highlight }, i) => (
+                    <li key={store.id}>
+                      <StoreCard
+                        variant="compact"
+                        store={store}
+                        tags={labelsOf(store.tags)}
+                        highlight={highlight}
+                        priority={i === 0}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(matches ? [] : groupByArea(stores)).map((group, g) => (
                 <section
                   key={group.area === null ? 'no-area' : `area:${group.area}`}
                   className={g > 0 ? 'mt-6' : undefined}
@@ -72,7 +158,12 @@ export function StoreListPage() {
                   <ul className="space-y-3">
                     {group.stores.map((store, i) => (
                       <li key={store.id}>
-                        <StoreCard variant="compact" store={store} priority={g === 0 && i === 0} />
+                        <StoreCard
+                          variant="compact"
+                          store={store}
+                          tags={labelsOf(store.tags)}
+                          priority={g === 0 && i === 0}
+                        />
                       </li>
                     ))}
                   </ul>

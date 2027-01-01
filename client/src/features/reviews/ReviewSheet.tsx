@@ -10,6 +10,7 @@ import { ApiError } from '../../services/api';
 import { submitReview } from '../../services/reviews';
 import type { Order, Review } from '../../types/api';
 import { VALIDATION } from '../config/fallbacks';
+import { chipClasses } from '../../components/chipClasses';
 import { draftFrom, reviewFailure, reviewInput, tagLabel } from './reviewRules';
 
 interface ReviewSheetProps {
@@ -21,12 +22,6 @@ interface ReviewSheetProps {
 }
 
 const { commentMax, tags } = VALIDATION.review;
-
-const chip =
-  'inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold ' +
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus';
-const chipState = (on: boolean) =>
-  on ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-line bg-surface text-muted';
 
 export function ReviewSheet({ order, onSent, onRefused, onClose }: ReviewSheetProps) {
   const [draft, setDraft] = useState(() => draftFrom(order.review ?? null));
@@ -132,7 +127,7 @@ export function ReviewSheet({ order, onSent, onRefused, onClose }: ReviewSheetPr
                     tags: on ? d.tags.filter((t) => t !== tag) : [...d.tags, tag],
                   }))
                 }
-                className={cn(chip, chipState(on))}
+                className={chipClasses(on)}
               >
                 {tagLabel(tag)}
               </button>

@@ -1069,6 +1069,20 @@ const hi: Record<string, string> = {
   'Save expense': 'खर्च सेव करें',
   'Option not found.': 'विकल्प नहीं मिला।',
   'Expense not found.': 'खर्च नहीं मिला।',
+  Cuisine: 'खाने का प्रकार',
+  'Choose up to {count}.': 'ज़्यादा से ज़्यादा {count} चुनें।',
+  'Customers who choose ‘Near you’ see how far you are.':
+    '‘Near you’ चुनने वाले ग्राहक देखते हैं कि आप कितनी दूर हैं।',
+  'Use this device’s location': 'इस डिवाइस की जगह लें',
+  Latitude: 'अक्षांश (latitude)',
+  Longitude: 'देशांतर (longitude)',
+  'Remove location': 'जगह हटाएँ',
+  'Location is blocked for this site. Allow it in your browser, or type the numbers.':
+    'इस साइट के लिए लोकेशन बंद है। ब्राउज़र में इजाज़त दें, या अंक खुद लिखें।',
+  'We couldn’t find where you are. Try again, or type the numbers.':
+    'आपकी जगह पता नहीं चली। फिर कोशिश करें, या अंक खुद लिखें।',
+  'Enter both numbers: latitude from -90 to 90, longitude from -180 to 180.':
+    'दोनों अंक लिखें: अक्षांश -90 से 90, देशांतर -180 से 180।',
 };
 
 export default hi;

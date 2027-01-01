@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ManagedStore } from '../types/api';
 
 const api = vi.hoisted(() => ({ updateStoreProfile: vi.fn() }));
@@ -19,6 +19,8 @@ const store = {
   contactPhone: null,
   tagline: 'Hot chai',
   description: '',
+  tags: [] as string[],
+  location: null,
 } as ManagedStore;
 const onSaved = vi.fn();
 
@@ -138,5 +140,98 @@ describe("ManageProfileTab: the café's WhatsApp", () => {
     await waitFor(() =>
       expect(api.updateStoreProfile).toHaveBeenCalledWith('s1', { supportWhatsappNumber: null }),
     );
+  });
+});
+
+describe('ManageProfileTab: cuisine and location', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const chip = (name: string) => screen.getByRole('button', { name });
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  it('saves up to three tags, the rest disabled', async () => {
+    api.updateStoreProfile.mockResolvedValue(store);
+    render(<ManageProfileTab store={store} onSaved={onSaved} />);
+    for (const name of ['Chinese', 'Thali', 'Rolls']) fireEvent.click(chip(name));
+    expect(chip('Biryani')).toBeDisabled();
+    expect(chip('Thali')).toHaveAttribute('aria-pressed', 'true');
+    save();
+    await waitFor(() =>
+      expect(api.updateStoreProfile).toHaveBeenCalledWith('s1', {
+        tags: ['chinese', 'thali', 'rolls'],
+      }),
+    );
+  });
+
+  it("fills the location from the device's and saves it; Remove sends null", async () => {
+    vi.stubGlobal('navigator', {
+      geolocation: {
+        getCurrentPosition: (ok: PositionCallback) =>
+          ok({ coords: { latitude: 12.971599, longitude: 77.594566 } } as GeolocationPosition),
+      },
+    });
+    api.updateStoreProfile.mockResolvedValue({
+      ...store,
+      location: { lat: 12.9716, lng: 77.59457 },
+    });
+    render(<ManageProfileTab store={store} onSaved={onSaved} />);
+    fireEvent.click(chip('Use this device’s location'));
+    expect(screen.getByLabelText('Latitude')).toHaveValue('12.9716');
+    save();
+    await waitFor(() =>
+      expect(api.updateStoreProfile).toHaveBeenCalledWith('s1', {
+        location: { lat: 12.9716, lng: 77.59457 },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove location' }));
+    save();
+    await waitFor(() =>
+      expect(api.updateStoreProfile).toHaveBeenLastCalledWith('s1', { location: null }),
+    );
+  });
+
+  /** A position request left pending until the test answers it. */
+  const pendingLocation = () => {
+    let ok!: PositionCallback;
+    vi.stubGlobal('navigator', {
+      geolocation: { getCurrentPosition: (success: PositionCallback) => (ok = success) },
+    });
+    return () =>
+      act(() =>
+        ok({ coords: { latitude: 12.971599, longitude: 77.594566 } } as GeolocationPosition),
+      );
+  };
+
+  it.each(['Latitude', 'Longitude'])(
+    'a late position never overwrites an edit of %s made meanwhile',
+    (label) => {
+      const arrive = pendingLocation();
+      render(<ManageProfileTab store={store} onSaved={onSaved} />);
+      fireEvent.click(chip('Use this device’s location'));
+      fireEvent.change(screen.getByLabelText(label), { target: { value: '10' } });
+      arrive();
+      expect(screen.getByLabelText(label)).toHaveValue('10');
+      const other = label === 'Latitude' ? 'Longitude' : 'Latitude';
+      expect(screen.getByLabelText(other)).toHaveValue('');
+    },
+  );
+
+  it('a late position never brings back a removed location', () => {
+    const arrive = pendingLocation();
+    render(
+      <ManageProfileTab store={{ ...store, location: { lat: 1, lng: 2 } }} onSaved={onSaved} />,
+    );
+    fireEvent.click(chip('Use this device’s location'));
+    fireEvent.click(chip('Remove location'));
+    arrive();
+    expect(screen.getByLabelText('Latitude')).toHaveValue('');
+    expect(screen.getByLabelText('Longitude')).toHaveValue('');
+  });
+
+  it('does not send half a location', () => {
+    render(<ManageProfileTab store={store} onSaved={onSaved} />);
+    fireEvent.change(screen.getByLabelText('Latitude'), { target: { value: '12' } });
+    save();
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter both numbers');
+    expect(api.updateStoreProfile).not.toHaveBeenCalled();
   });
 });

@@ -157,3 +157,24 @@ describe('OpenPill', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 });
+
+describe('StoreCard compact: search and cuisine', () => {
+  it('marks what a search matched and lists the cuisine on one line', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <StoreCard
+          variant="compact"
+          store={{ ...store, area: 'North Gate' }}
+          tags={['Thali', 'Rolls']}
+          highlight={{ name: [[0, 6]], area: [[6, 10]] }}
+        />
+      </MemoryRouter>,
+    );
+    expect([...container.querySelectorAll('mark')].map((m) => m.textContent)).toEqual([
+      'Campus',
+      'Gate',
+    ]);
+    expect(screen.getByRole('heading')).toHaveTextContent('Campus Cafe');
+    expect(screen.getByText('Thali · Rolls')).toHaveClass('truncate');
+  });
+});
