@@ -29,6 +29,13 @@ const state = vi.hoisted(() => ({
   updatedAt: null as number | null,
 }));
 vi.mock('../features/stores/useStores', () => ({ useStores: () => state }));
+const flags = vi.hoisted(() => ({ discovery: true }));
+vi.mock('../features/config/useConfig', () => ({
+  useConfig: () => ({
+    features: { discovery: flags.discovery },
+    discovery: { tags: [{ id: 'thali', label: 'Thali' }] },
+  }),
+}));
 const { StoreListPage } = await import('./StoreList');
 
 const renderHome = () =>
@@ -49,6 +56,8 @@ describe('StoreListPage', () => {
     state.error = null;
     state.retry = vi.fn();
     state.updatedAt = 1;
+    flags.discovery = true;
+    sessionStorage.clear();
   });
 
   it('lists the stores grouped by area', () => {
@@ -149,5 +158,51 @@ describe('StoreListPage', () => {
     expect(screen.getByRole('link', { name: /Alpha/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(state.retry).toHaveBeenCalledOnce();
+  });
+
+  const six = () =>
+    ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta'].map((name) => ({
+      ...summary(name.toLowerCase(), name, 'North'),
+      tags: name === 'Beta' ? ['thali', 'unknown'] : [],
+    }));
+  const box = () => screen.queryByRole('searchbox', { name: 'Search restaurants' });
+  const type = (value: string) => fireEvent.change(box()!, { target: { value } });
+
+  it('has no search with five stores, or with discovery off', () => {
+    state.stores = six().slice(1);
+    const { unmount } = renderHome();
+    expect(box()).toBeNull();
+    unmount();
+    state.stores = six();
+    flags.discovery = false;
+    renderHome();
+    expect(box()).toBeNull();
+    expect(screen.queryByText('Thali')).toBeNull();
+  });
+
+  it('narrows to one flat list as you type, and Clear restores the areas', () => {
+    state.stores = six();
+    renderHome();
+    type('thali');
+    expect(
+      screen.getAllByRole('link', { name: /Alpha|Beta|Gamma|Delta|Epsilon|Zeta/ }),
+    ).toHaveLength(1);
+    expect(screen.queryByRole('heading', { name: 'North' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByRole('heading', { name: 'North' })).toBeInTheDocument();
+    expect(box()).toHaveValue('');
+    expect(box()).toHaveFocus();
+  });
+
+  it('says when nothing matches, and keeps the query for the visit', () => {
+    state.stores = six();
+    const { unmount } = renderHome();
+    type('dosa');
+    expect(screen.getByText("No restaurants match 'dosa'")).toBeInTheDocument();
+    unmount();
+    renderHome();
+    expect(box()).toHaveValue('dosa');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByRole('link', { name: /Alpha/ })).toBeInTheDocument();
   });
 });

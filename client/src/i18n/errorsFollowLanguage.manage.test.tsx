@@ -102,6 +102,8 @@ const store = {
   contactPhone: null,
   tagline: 'Hot chai',
   description: '',
+  tags: [] as string[],
+  location: null,
 } as ManagedStore;
 const manager = {
   role: 'CUSTOMER',

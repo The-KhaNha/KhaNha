@@ -18,6 +18,10 @@ export interface StoreProfileInput {
   contactPhone?: string | null;
   /** The café's own WhatsApp number (P7-B.3b); null clears it. */
   supportWhatsappNumber?: string | null;
+  /** Cuisine tag ids from `discovery.tags`, at most three; [] clears them. */
+  tags?: string[];
+  /** Where the café is (P12.2); null clears it. */
+  location?: { lat: number; lng: number } | null;
   /** A processed upload of this store; null removes the photo, absent keeps it. */
   imageUploadId?: string | null;
 }

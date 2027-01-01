@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { ManagedStore } from '../../types/api';
 import { ApiError } from '../../services/api';
-import { fieldErrorsOf, profileChanges, reconcileDraft, toProfileDraft } from './storeProfileRules';
+import {
+  fieldErrorsOf,
+  locationProblem,
+  profileChanges,
+  reconcileDraft,
+  toggleTag,
+  toProfileDraft,
+} from './storeProfileRules';
 
 const saved = {
   name: 'North',
@@ -10,6 +17,8 @@ const saved = {
   area: 'Campus',
   address: '1 Road',
   contactPhone: null,
+  tags: [] as string[],
+  location: null,
 } as ManagedStore;
 
 describe('profileChanges', () => {
@@ -75,6 +84,9 @@ describe('toProfileDraft', () => {
       addressLine: '',
       contactPhone: '',
       supportWhatsappNumber: '',
+      tags: '',
+      lat: '',
+      lng: '',
     });
   });
 
@@ -98,5 +110,53 @@ describe('profileChanges (more)', () => {
   it('an unchanged field whose saved value has stray spaces is not sent', () => {
     const before = { ...toProfileDraft(saved), tagline: 'Hot chai  ' };
     expect(profileChanges(before, { ...before, tagline: 'Hot chai' })).toEqual({});
+  });
+});
+
+describe('cuisine and location', () => {
+  const placed = { ...saved, tags: ['thali'], location: { lat: 12.9716, lng: 77.5946 } };
+  const before = toProfileDraft(placed);
+
+  it('sends only what changed, a cleared location as null and cleared tags as []', () => {
+    expect(profileChanges(before, before)).toEqual({});
+    expect(profileChanges(before, { ...before, tags: 'thali,rolls' })).toEqual({
+      tags: ['thali', 'rolls'],
+    });
+    expect(profileChanges(before, { ...before, tags: '', lat: '', lng: '' })).toEqual({
+      tags: [],
+      location: null,
+    });
+    expect(profileChanges(before, { ...before, lng: ' 77.6 ' })).toEqual({
+      location: { lat: 12.9716, lng: 77.6 },
+    });
+  });
+
+  it('a fourth tag cannot be chosen; an unlisted one is dropped', () => {
+    const known = ['a', 'b', 'c', 'd'];
+    expect(toggleTag('a,b,c', 'd', known)).toBe('a,b,c');
+    expect(toggleTag('a,b,c', 'b', known)).toBe('a,c');
+    expect(toggleTag('gone,a', 'b', known)).toBe('a,b');
+  });
+
+  it('refuses half a location and one out of range', () => {
+    expect(locationProblem({ lat: '', lng: '' })).toBeNull();
+    expect(locationProblem({ lat: '-90', lng: '180' })).toBeNull();
+    for (const [lat, lng] of [
+      ['12', ''],
+      ['91', '0'],
+      ['0', '181'],
+      ['12,9', '77'],
+    ] as const)
+      expect(locationProblem({ lat, lng })).not.toBeNull();
+  });
+
+  it('a refresh keeps both numbers when either was edited', () => {
+    const next = { ...before, lat: '1', lng: '2', tags: 'rolls' };
+    expect(reconcileDraft({ ...before, lat: '13' }, before, next)).toMatchObject({
+      lat: '13',
+      lng: before.lng,
+      tags: 'rolls',
+    });
+    expect(reconcileDraft(before, before, next)).toEqual(next);
   });
 });

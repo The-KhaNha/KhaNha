@@ -1,22 +1,30 @@
+import { LocateFixed } from 'lucide-react';
 import { lazy, Suspense, useState, type FormEvent } from 'react';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
+import { chipClasses } from '../components/chipClasses';
 import { Input, Textarea } from '../components/Input';
 import { PhotoField } from '../features/manage/PhotoField';
 import { usePhotoField } from '../features/manage/usePhotoField';
 import { VALIDATION } from '../features/config/fallbacks';
+import { useConfig } from '../features/config/useConfig';
 import {
   fieldErrorsOf,
+  locationProblem,
   profileChanges,
   reconcileDraft,
+  TAGS_MAX,
+  tagsOf,
+  toggleTag,
   toProfileDraft,
   type ProfileDraft,
 } from '../features/manage/storeProfileRules';
 import { DeleteFlow } from '../features/manage/DeleteFlow';
 import { archiveStore, updateStoreProfile } from '../services/manageStores';
 import type { ManagedStore } from '../types/api';
-import { useT } from '../lib/i18n';
+import { tr, useT } from '../lib/i18n';
 import { useLeaveWarning } from '../lib/useLeaveWarning';
+import { useGeolocation } from '../lib/useGeolocation';
 
 const { nameMax, taglineMax, descriptionMax, areaMax, addressMax } = VALIDATION.store;
 // The encoder is the QR code's only dependency: loaded only for a store with a live WhatsApp number.
@@ -62,6 +70,11 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!dirty || saving || photo.uploading) return;
+    const problem = locationProblem(draft);
+    if (problem) {
+      setErrors((e) => ({ ...e, location: problem }));
+      return;
+    }
     setSaving(true);
     try {
       const updated = await updateStoreProfile(store.id, changes);
@@ -79,6 +92,14 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
       setSaving(false);
     }
   }
+
+  /** A change to the tags or the location, which are not one text box each. */
+  const patch = (next: Partial<ProfileDraft>, errorKey: 'tags' | 'location') => {
+    setDraft((d) => ({ ...d, ...next }));
+    setErrors(({ [errorKey]: _gone, ...rest }) => rest);
+    setFormError(null);
+    setSaved(false);
+  };
 
   const field = (key: keyof ProfileDraft, label: string, max?: number, hint?: string) => (
     <Input
@@ -125,6 +146,19 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
                 'Optional. A number someone at the café answers; the WhatsApp bot offers it to customers.',
               ),
             )}
+            <CuisineField
+              value={draft.tags}
+              disabled={saving}
+              error={errors.tags}
+              onChange={(tags) => patch({ tags }, 'tags')}
+            />
+            <LocationField
+              lat={draft.lat}
+              lng={draft.lng}
+              disabled={saving}
+              error={errors.location}
+              onChange={(next) => patch(next, 'location')}
+            />
           </>
         )}
         {formError && (
@@ -143,6 +177,135 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
         </div>
       </form>
     </Card>
+  );
+}
+
+/** Up to three cuisine tags from the config's list, as chips (P12.1). The labels are the server's. */
+function CuisineField({
+  value,
+  disabled,
+  error,
+  onChange,
+}: {
+  value: string;
+  disabled: boolean;
+  error?: string;
+  onChange: (tags: string) => void;
+}) {
+  const t = useT();
+  const { tags } = useConfig().discovery;
+  const known = tags.map((tag) => tag.id);
+  const chosen = tagsOf(value).filter((id) => known.includes(id));
+  return (
+    <fieldset>
+      <legend className="text-sm font-semibold">{t('Cuisine')}</legend>
+      <p className="mt-0.5 text-xs text-muted">{t('Choose up to {count}.', { count: TAGS_MAX })}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {tags.map((tag) => {
+          const on = chosen.includes(tag.id);
+          return (
+            <button
+              key={tag.id}
+              type="button"
+              aria-pressed={on}
+              disabled={disabled || (!on && chosen.length >= TAGS_MAX)}
+              onClick={() => onChange(toggleTag(value, tag.id, known))}
+              className={chipClasses(on)}
+            >
+              {tag.label}
+            </button>
+          );
+        })}
+      </div>
+      {error && (
+        <p role="alert" className="mt-1.5 text-caption font-medium text-brand-700">
+          {t(error)}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+/** Where the café is (P12.2): from the device while standing in it, or typed. No map: nothing loads from elsewhere. */
+function LocationField({
+  lat,
+  lng,
+  disabled,
+  error,
+  onChange,
+}: {
+  lat: string;
+  lng: string;
+  disabled: boolean;
+  error?: string;
+  onChange: (next: { lat?: string; lng?: string }) => void;
+}) {
+  const t = useT();
+  const { state, ask } = useGeolocation();
+  const failed =
+    state.status === 'denied'
+      ? tr('Location is blocked for this site. Allow it in your browser, or type the numbers.')
+      : state.status === 'unavailable' || state.status === 'timed_out'
+        ? tr('We couldn’t find where you are. Try again, or type the numbers.')
+        : null;
+  return (
+    <fieldset className="space-y-3">
+      <legend className="text-sm font-semibold">{t('Location')}</legend>
+      <p className="mt-0.5 text-xs text-muted">
+        {t('Customers who choose ‘Near you’ see how far you are.')}
+      </p>
+      <Button
+        variant="secondary"
+        loading={state.status === 'asking'}
+        disabled={disabled}
+        iconLeft={<LocateFixed className="h-4 w-4" aria-hidden />}
+        // Five decimals, about 1 m: what the server keeps.
+        onClick={() =>
+          ask((p) => onChange({ lat: String(+p.lat.toFixed(5)), lng: String(+p.lng.toFixed(5)) }))
+        }
+      >
+        {t('Use this device’s location')}
+      </Button>
+      {failed && (
+        <p role="status" className="text-caption font-medium text-brand-700">
+          {t(failed)}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-3">
+        <Input
+          label={t('Latitude')}
+          inputMode="decimal"
+          autoComplete="off"
+          value={lat}
+          disabled={disabled}
+          onChange={(e) => onChange({ lat: e.target.value })}
+          className="min-w-0 flex-1 basis-32"
+        />
+        <Input
+          label={t('Longitude')}
+          inputMode="decimal"
+          autoComplete="off"
+          value={lng}
+          disabled={disabled}
+          onChange={(e) => onChange({ lng: e.target.value })}
+          className="min-w-0 flex-1 basis-32"
+        />
+      </div>
+      {error && (
+        <p role="alert" className="text-caption font-medium text-brand-700">
+          {t(error)}
+        </p>
+      )}
+      {(lat || lng) && (
+        <Button
+          variant="secondary"
+          disabled={disabled}
+          onClick={() => onChange({ lat: '', lng: '' })}
+        >
+          {t('Remove location')}
+        </Button>
+      )}
+    </fieldset>
   );
 }
 
