@@ -549,8 +549,9 @@ export async function listChats(
         p_limit: CHATS_MAX,
       })
       .throwOnError(),
-    // The first page also carries every chat the staff have, so a customer waiting for an answer never falls past a
-    // page of busier bot chats. A later page may list one of them again: the client keeps one by id.
+    // The first page also carries the chats the staff have (up to 100, a page: more at once is not expected, as each
+    // goes back to the bot after 24 hours), so a customer waiting for an answer never falls past a page of busier bot
+    // chats. A later page may list one of them again: the client keeps one by id.
     before
       ? Promise.resolve({ data: [] })
       : supabaseAdmin
