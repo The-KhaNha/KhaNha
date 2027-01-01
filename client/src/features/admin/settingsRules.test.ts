@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  rankWeightsError,
   RISKY_SETTINGS,
   SETTING_FIELDS,
   SETTING_GROUPS,
@@ -34,6 +35,11 @@ const saved: SiteSettings = {
   pickupReminderMinutes: 30,
   whatsappMonthlyTemplateCap: 0,
   maxPendingCheckouts: 5,
+  discoveryRadiusKm: 5,
+  storeRankWeightDistance: 50,
+  storeRankWeightRating: 30,
+  storeRankWeightPopularity: 20,
+  maxFavouriteStores: 50,
   maxActiveAnnouncements: 3,
   maxBannerSlides: 5,
   newItemDays: 7,
@@ -214,6 +220,7 @@ describe('setting groups', () => {
       ['cancellation', 3],
       ['complaints', 2],
       ['banner', 5],
+      ['discovery', 5],
       ['whatsapp', 1],
       ['legal', 7],
       ['app-health', 5],
@@ -243,5 +250,26 @@ describe('setting groups', () => {
     );
     expect(groupSummary('legal', saved)).toBe('No grievance officer \u00b7 no support email');
     for (const { id } of SETTING_GROUPS) expect(groupSummary(id, saved)).not.toMatch(/undefined/);
+  });
+});
+
+describe('the ranking weights', () => {
+  it('sends all three when one changes, as the server takes them only together', () => {
+    const draft = { ...toDraft(saved), storeRankWeightDistance: '60', storeRankWeightRating: '20' };
+    expect(changedSettings(saved, draft)).toEqual({
+      storeRankWeightDistance: 60,
+      storeRankWeightRating: 20,
+      storeRankWeightPopularity: 20,
+    });
+    expect(changedSettings(saved, { ...toDraft(saved), discoveryRadiusKm: '7' })).toEqual({
+      discoveryRadiusKm: 7,
+    });
+  });
+
+  it('refuses three that do not add up to 100', () => {
+    expect(rankWeightsError(toDraft(saved))).toBeNull();
+    expect(rankWeightsError({ ...toDraft(saved), storeRankWeightRating: '31' })).toBe(
+      'The three weights add up to 101; make them 100.',
+    );
   });
 });

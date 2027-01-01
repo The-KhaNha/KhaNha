@@ -188,8 +188,8 @@ or `fake`, none while `WHATSAPP_PROVIDER=none`).
   (`whatsappChat.service.chatTurn`) upserts the chat `(store_id, wa_id)` with `last_inbound_at` (Meta's time for the
   message, `sent_at`, so a webhook Meta delivered late does not reopen the café's window), loads only what this
   message needs (`botNeeds`: the linked profile's orders at this café, one order, the menu), runs the pure
-  `domain/whatsappBot.ts`, saves what the turn changed of the chat's mode, state and cart (on "Review and pay", the [cart handoff](API.md#the-cart-handoff) in the same commit), records a message for the
-  inbox while the staff have the chat, opens a complaint for "Report a problem", then sends the replies in order from
+  `domain/whatsappBot.ts`, saves what the turn changed of the chat's mode, state and cart (on "Review and pay", the [cart handoff](API.md#the-cart-handoff) in the same commit) and, in that commit, the
+  turn's messages (the customer's and the bot's replies, [SCHEMA.md](SCHEMA.md#whatsapp_messages)), opens a complaint for "Report a problem", then sends the replies in order from
   the café's number (a failed one stops the rest; logged `warn` "WhatsApp bot reply failed"). A message to a number
   the café no longer holds (it changed before the worker got there; read from the database, not the cached store) is marked handled and answered by no one. A
   handover is stamped when its turn commits, so the inbox's 24 hours (`hand_back_chats`) start when the staff can see
@@ -199,7 +199,8 @@ or `fake`, none while `WHATSAPP_PROVIDER=none`).
   arrives as its id (`type` `interactive`) and is never a command. The handler runs four jobs at once, so two
   messages of one chat (or a turn and a staff release, the hand-back or the inbox switched off) can meet: the save is
   a compare-and-set on `whatsapp_chats.version`, and a turn that lost reads the chat again and answers from that (up
-  to 5 times, then the job fails). Nothing is recorded or sent before its save wins. A chat the staff have while the
+  to 5 times, then the job fails). Nothing is recorded or sent before its save wins. A reply is saved before it is sent, so the history can show one
+  Meta then refused. A chat the staff have while the
   store's inbox is off goes back to the bot at its next message.
 
 ## Order deadlines
@@ -535,7 +536,7 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | `purge-session-activity`    | `27 21 * * *` (02:57 IST)  | `public.purge_session_activity()`                                                                                                                                                                                                                                                                     | `20261102110929_session_activity.sql`     |
 | `end-idle-sessions`         | `37 21 * * *` (03:07 IST)  | emits `sessions.sweep_due` to `q_accounts`: the worker ends every session idle past `SESSION_IDLE_DAYS`, by its last API request or, never seen, by when it began; a refresh never counts (security scan F14)                                                                                         | `20261223090400_end_idle_sessions.sql`    |
 | `purge-whatsapp-events`     | `32 21 * * *` (03:02 IST)  | `public.purge_whatsapp_events()`: keeps 14 days (P7-B.3a)                                                                                                                                                                                                                                             | `20261221140000_whatsapp_numbers.sql`     |
-| `purge-whatsapp-messages`   | `42 21 * * *` (03:12 IST)  | `public.purge_whatsapp_messages()`: keeps 90 days of the inbox (P7-B.3b)                                                                                                                                                                                                                              |
+| `purge-whatsapp-messages`   | `42 21 * * *` (03:12 IST)  | `public.purge_whatsapp_messages()`: keeps 90 days of chat messages (P7-B.3b)                                                                                                                                                                                                                          |
 | `hand-back-chats`           | `*/10 * * * *`             | `public.hand_back_chats()`: a chat the staff left 24 hours goes back to the bot (P7-B.3b)                                                                                                                                                                                                             |
 | `purge-whatsapp-sends`      | `37 21 * * *` (03:07 IST)  | deletes `whatsapp_sends` claimed more than 62 days ago, past the cap's month (P7-B.3a)                                                                                                                                                                                                                | `20261221140200_whatsapp_updates.sql`     |
 | `purge-cart-handoffs`       | `52 21 * * *` (03:22 IST)  | `public.purge_cart_handoffs()`: deletes handoffs a day past expiry (P7-B PR 26)                                                                                                                                                                                                                       | `20261225120000_cart_handoffs.sql`        |

@@ -61,7 +61,21 @@ export interface WhatsAppChatDto {
   handedOverAt: string | null;
   /** After this, WhatsApp will not deliver a reply (24 hours after the customer last wrote). */
   windowClosesAt: string;
+  /** The chat's newest message, for the list's preview; null for a chat with none kept (P16). */
+  lastMessage: WhatsAppChatPreviewDto | null;
 }
+
+/** The newest message of a chat, as the chat page's list shows it (P16). */
+export interface WhatsAppChatPreviewDto {
+  body: string;
+  at: string;
+  direction: 'IN' | 'OUT';
+  fromBot: boolean;
+  kind: WhatsAppMessageKind;
+}
+
+/** `tap`: a choice the customer tapped (its label); `other`: a kind shown as a label (a photo, a voice note). */
+export type WhatsAppMessageKind = 'text' | 'tap' | 'other';
 
 /** One message of a chat in the inbox: the customer's (IN) or the café's (OUT). */
 export interface WhatsAppChatMessageDto {
@@ -71,6 +85,9 @@ export interface WhatsAppChatMessageDto {
   createdAt: string;
   /** A staff reply whose send has no answer from Meta yet (running, or timed out): it may not have reached them. */
   pending: boolean;
+  /** The bot's reply (OUT), kept since P16 so the café reads the whole chat. */
+  fromBot: boolean;
+  kind: WhatsAppMessageKind;
 }
 
 /** POST /api/me/whatsapp/link-code: the link that opens the café's chat with the code typed in. */
@@ -198,7 +215,7 @@ export interface PrepListDto {
 export type CancellationPolicyDto = PolicySnapshot;
 
 /** One row of GET /api/stores: what a store picker shows. */
-export type StoreSummaryDto = Pick<
+export interface StoreSummaryDto extends Pick<
   StoreDto,
   | 'id'
   | 'slug'
@@ -212,7 +229,14 @@ export type StoreSummaryDto = Pick<
   | 'nextChangeAt'
   | 'openLabel'
   | 'rating'
->;
+> {
+  /** Cuisine tag ids from `/api/config`'s `discovery.tags`, at most three (P12.1). */
+  tags: string[];
+  /** Where the café is, to four decimals (about 11 m); null when its owner has not set it (P12.2). */
+  location: { lat: number; lng: number } | null;
+  /** 0: too few collected orders in the last week; 1–3: the third of the listed stores it sits in (P12). */
+  popularity: 0 | 1 | 2 | 3;
+}
 
 export type StoreStatus = 'DRAFT' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
 
@@ -234,6 +258,10 @@ export interface ManagedStoreDto {
   description: string;
   imageUrl: string | null;
   createdAt: string;
+  /** Cuisine tag ids (P12.1). */
+  tags: string[];
+  /** The café's location as stored, to five decimals; null when not set (P12.2). */
+  location: { lat: number; lng: number } | null;
 }
 
 /** What a branch still lacks before it can be published (store_publish_missing); empty: ready. */
@@ -593,6 +621,13 @@ export interface SiteSettingsDto {
   whatsappMonthlyTemplateCap: number;
   /** Unpaid checkouts one customer may hold at once (1–50; security scan F6). */
   maxPendingCheckouts: number;
+  /** Discovery (P12): how far "Near you" reaches (1–50 km); the ranking's weights in percent, summing to 100. */
+  discoveryRadiusKm: number;
+  storeRankWeightDistance: number;
+  storeRankWeightRating: number;
+  storeRankWeightPopularity: number;
+  /** Stores one account may keep in My restaurants (1–200). */
+  maxFavouriteStores: number;
   /** The banner (P7-B.4): posted slides not yet ended per store (1–10), and slides on one banner (1–8). */
   maxActiveAnnouncements: number;
   maxBannerSlides: number;
@@ -853,6 +888,18 @@ export interface ConfigDto {
     sellerAddress: string;
     supportEmail: string;
   };
+  /** The home page's search and "Near you" (P12): the radius, the ranking's weights in percent, the cuisine tags. */
+  discovery: {
+    radiusKm: number;
+    rankWeights: { distance: number; rating: number; popularity: number };
+    tags: { id: string; label: string }[];
+  };
+}
+
+/** GET /api/me/favourite-stores (P12.3): the caller's kept stores, newest first, and the ones to suggest keeping. */
+export interface FavouriteStoresDto {
+  storeIds: string[];
+  suggestedStoreIds: string[];
 }
 
 /** A customer's complaint (P7-B.7), as they see it themselves. */

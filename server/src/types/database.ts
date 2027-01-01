@@ -798,6 +798,40 @@ export type Database = {
         };
         Relationships: [];
       };
+      favourite_stores: {
+        Row: {
+          created_at: string;
+          store_id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          store_id: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          store_id?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'favourite_stores_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'favourite_stores_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       feature_flags: {
         Row: {
           client_visible: boolean;
@@ -2441,6 +2475,7 @@ export type Database = {
           complaint_window_hours: number;
           customer_order_history_limit: number;
           default_commission_bps: number;
+          discovery_radius_km: number;
           grievance_officer_designation: string;
           grievance_officer_email: string;
           grievance_officer_name: string;
@@ -2450,6 +2485,7 @@ export type Database = {
           max_active_announcements: number;
           max_banner_slides: number;
           max_cancellation_fee_percent: number;
+          max_favourite_stores: number;
           max_lines_per_order: number;
           max_pending_checkouts: number;
           min_client_version: string;
@@ -2466,6 +2502,9 @@ export type Database = {
           seller_legal_name: string;
           staff_board_poll_ms: number;
           standard_cancel_minutes: number;
+          store_rank_weight_distance: number;
+          store_rank_weight_popularity: number;
+          store_rank_weight_rating: number;
           support_email: string;
           trending_min_orders: number;
           trending_window_minutes: number;
@@ -2482,6 +2521,7 @@ export type Database = {
           complaint_window_hours?: number;
           customer_order_history_limit?: number;
           default_commission_bps?: number;
+          discovery_radius_km?: number;
           grievance_officer_designation?: string;
           grievance_officer_email?: string;
           grievance_officer_name?: string;
@@ -2491,6 +2531,7 @@ export type Database = {
           max_active_announcements?: number;
           max_banner_slides?: number;
           max_cancellation_fee_percent?: number;
+          max_favourite_stores?: number;
           max_lines_per_order?: number;
           max_pending_checkouts?: number;
           min_client_version?: string;
@@ -2507,6 +2548,9 @@ export type Database = {
           seller_legal_name?: string;
           staff_board_poll_ms?: number;
           standard_cancel_minutes?: number;
+          store_rank_weight_distance?: number;
+          store_rank_weight_popularity?: number;
+          store_rank_weight_rating?: number;
           support_email?: string;
           trending_min_orders?: number;
           trending_window_minutes?: number;
@@ -2522,6 +2566,7 @@ export type Database = {
           complaint_window_hours?: number;
           customer_order_history_limit?: number;
           default_commission_bps?: number;
+          discovery_radius_km?: number;
           grievance_officer_designation?: string;
           grievance_officer_email?: string;
           grievance_officer_name?: string;
@@ -2531,6 +2576,7 @@ export type Database = {
           max_active_announcements?: number;
           max_banner_slides?: number;
           max_cancellation_fee_percent?: number;
+          max_favourite_stores?: number;
           max_lines_per_order?: number;
           max_pending_checkouts?: number;
           min_client_version?: string;
@@ -2547,6 +2593,9 @@ export type Database = {
           seller_legal_name?: string;
           staff_board_poll_ms?: number;
           standard_cancel_minutes?: number;
+          store_rank_weight_distance?: number;
+          store_rank_weight_popularity?: number;
+          store_rank_weight_rating?: number;
           support_email?: string;
           trending_min_orders?: number;
           trending_window_minutes?: number;
@@ -3019,6 +3068,8 @@ export type Database = {
           is_open: boolean;
           is_template: boolean;
           last_order_minutes_before_close: number;
+          latitude: number | null;
+          longitude: number | null;
           low_stock_threshold: number;
           max_quantity_per_item: number;
           name: string;
@@ -3039,6 +3090,7 @@ export type Database = {
           status_reason: string | null;
           support_whatsapp_number: string | null;
           tagline: string;
+          tags: string[];
           timezone: string;
           token_prefix: string;
           updated_at: string;
@@ -3072,6 +3124,8 @@ export type Database = {
           is_open?: boolean;
           is_template?: boolean;
           last_order_minutes_before_close?: number;
+          latitude?: number | null;
+          longitude?: number | null;
           low_stock_threshold?: number;
           max_quantity_per_item?: number;
           name: string;
@@ -3092,6 +3146,7 @@ export type Database = {
           status_reason?: string | null;
           support_whatsapp_number?: string | null;
           tagline: string;
+          tags?: string[];
           timezone?: string;
           token_prefix?: string;
           updated_at?: string;
@@ -3124,6 +3179,8 @@ export type Database = {
           is_open?: boolean;
           is_template?: boolean;
           last_order_minutes_before_close?: number;
+          latitude?: number | null;
+          longitude?: number | null;
           low_stock_threshold?: number;
           max_quantity_per_item?: number;
           name?: string;
@@ -3144,6 +3201,7 @@ export type Database = {
           status_reason?: string | null;
           support_whatsapp_number?: string | null;
           tagline?: string;
+          tags?: string[];
           timezone?: string;
           token_prefix?: string;
           updated_at?: string;
@@ -3245,6 +3303,7 @@ export type Database = {
           sender_phone: string | null;
           sent_at: string | null;
           store_id: string | null;
+          title: string | null;
           type: string;
           wa_id: string;
         };
@@ -3260,6 +3319,7 @@ export type Database = {
           sender_phone?: string | null;
           sent_at?: string | null;
           store_id?: string | null;
+          title?: string | null;
           type: string;
           wa_id: string;
         };
@@ -3274,6 +3334,7 @@ export type Database = {
           sender_phone?: string | null;
           sent_at?: string | null;
           store_id?: string | null;
+          title?: string | null;
           type?: string;
           wa_id?: string;
         };
@@ -3327,7 +3388,9 @@ export type Database = {
           client_key: string | null;
           created_at: string;
           direction: string;
+          from_bot: boolean;
           id: string;
+          kind: string;
           pending: boolean;
           sent_by: string | null;
           store_id: string;
@@ -3339,7 +3402,9 @@ export type Database = {
           client_key?: string | null;
           created_at?: string;
           direction: string;
+          from_bot?: boolean;
           id?: string;
+          kind?: string;
           pending?: boolean;
           sent_by?: string | null;
           store_id: string;
@@ -3350,7 +3415,9 @@ export type Database = {
           client_key?: string | null;
           created_at?: string;
           direction?: string;
+          from_bot?: boolean;
           id?: string;
+          kind?: string;
           pending?: boolean;
           sent_by?: string | null;
           store_id?: string;
@@ -3517,6 +3584,7 @@ export type Database = {
         };
         Returns: boolean;
       };
+      add_favourite_store: { Args: { p_store_id: string; p_user_id: string }; Returns: undefined };
       adjust_stock: {
         Args: {
           p_actor?: Json;
@@ -3652,6 +3720,7 @@ export type Database = {
           p_event_id: string;
           p_handoff?: Json;
           p_inbox?: string[];
+          p_transcript?: Json;
           p_version: number;
         };
         Returns: string;
@@ -3937,6 +4006,13 @@ export type Database = {
         Args: { p_amount_paise: number; p_id: string; p_refund_id: string };
         Returns: Json;
       };
+      favourite_stores_of: {
+        Args: { p_now?: string; p_user_id: string };
+        Returns: {
+          store_ids: string[];
+          suggested_store_ids: string[];
+        }[];
+      };
       fill_order_window_runs: { Args: { p_now?: string; p_window_id?: string }; Returns: number };
       finish_media_upload: {
         Args: {
@@ -3986,6 +4062,28 @@ export type Database = {
       link_whatsapp_from_order: {
         Args: { p_now?: string; p_order_id: string; p_request_id?: string; p_user_id: string };
         Returns: string;
+      };
+      list_store_chats: {
+        Args: {
+          p_before_at?: string;
+          p_before_id?: string;
+          p_limit?: number;
+          p_mode?: string;
+          p_store_id: string;
+        };
+        Returns: {
+          customer_name: string;
+          handed_over_at: string;
+          id: string;
+          last_at: string;
+          last_body: string;
+          last_direction: string;
+          last_from_bot: boolean;
+          last_inbound_at: string;
+          last_kind: string;
+          mode: string;
+          order_id: string;
+        }[];
       };
       lock_store_menu: { Args: { p_store_id: string }; Returns: undefined };
       mark_analytics_dirty: {
@@ -4240,6 +4338,7 @@ export type Database = {
           p_sender_name?: string;
           p_sender_phone: string;
           p_sent_at?: string;
+          p_title?: string;
           p_type: string;
           p_wa_id: string;
         };
@@ -4445,6 +4544,13 @@ export type Database = {
       settle_unsettled_orders: {
         Args: { p_actor?: Json; p_after: string; p_limit: number; p_now: string };
         Returns: number;
+      };
+      store_collected_counts: {
+        Args: { p_since: string; p_store_ids: string[] };
+        Returns: {
+          collected: number;
+          store_id: string;
+        }[];
       };
       store_item_costs: {
         Args: { p_date: string; p_store_id: string };

@@ -20,6 +20,8 @@ const TABLE_OWNERS = {
   order_items: ['src/services/order.service.ts', 'src/services/orderPlacement.service.ts'],
   complaints: ['src/services/complaint.service.ts'],
   store_reviews: ['src/services/review.service.ts'],
+  // A person's own list (P12.3).
+  favourite_stores: ['src/services/favourite.service.ts'],
   item_ratings: ['src/services/review.service.ts'],
   rating_aggregates: ['src/services/review.service.ts'],
   // The analytics read API (P7.1); the rollups' other tables are read through its SQL functions.

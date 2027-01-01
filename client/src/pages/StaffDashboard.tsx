@@ -161,7 +161,8 @@ export function StaffDashboardPage() {
     ...(maySeeStock ? ['stock' as const] : []),
     ...(inboxOn || inboxView ? ['whatsapp' as const] : []),
   ];
-  const waiting = chats.data?.chats.length ?? 0;
+  // Chats the staff have (P16 lists the bot's too): the tab counts the customers waiting for a person.
+  const waiting = chats.data?.chats.filter((chat) => chat.mode === 'STAFF').length ?? 0;
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
   const [actionErrors, setActionErrors] = useState<Record<string, StaffActionError>>({});
   // Follow-up failures of a rejection (the stock call). Page-level and kept until dismissed: the rejected card

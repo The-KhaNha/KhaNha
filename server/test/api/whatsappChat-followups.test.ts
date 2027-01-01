@@ -321,6 +321,8 @@ describe('review round 1 (#340)', () => {
       .select('id')
       .eq('chat_id', chat.id)
       .eq('direction', 'OUT')
+      // A staff reply's row; the bot's answers are kept too since P16.
+      .eq('from_bot', false)
       .throwOnError();
     expect(data).toEqual([]);
   });
@@ -493,6 +495,8 @@ describe('review round 2 (#340)', () => {
       .select('id')
       .eq('chat_id', chat.id)
       .eq('direction', 'OUT')
+      // A staff reply's row; the bot's answers are kept too since P16.
+      .eq('from_bot', false)
       .throwOnError();
     expect(data).toEqual([]);
   });

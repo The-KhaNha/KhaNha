@@ -94,6 +94,11 @@ describe('admin settings: read and validate', () => {
         whatsappMonthlyTemplateCap: 0,
         // The seed's 5, lifted for the suites' fixture customers (test/setup/helpers.ts).
         maxPendingCheckouts: TEST_PENDING_CHECKOUT_CAP,
+        discoveryRadiusKm: 5,
+        storeRankWeightDistance: 50,
+        storeRankWeightRating: 30,
+        storeRankWeightPopularity: 20,
+        maxFavouriteStores: 50,
         maxActiveAnnouncements: 3,
         maxBannerSlides: 5,
         newItemDays: 7,
@@ -175,6 +180,17 @@ describe('admin settings: read and validate', () => {
     [{ minClientVersion: '1.2' }, 'must look like 1.2.3'],
     [{ minClientVersion: '1.2.3-beta' }, 'must look like 1.2.3'],
     [{ minClientVersion: 123 }, 'must be text'],
+    [{ discoveryRadiusKm: 0 }, 'Near you radius must be at least 1'],
+    [{ discoveryRadiusKm: 51 }, 'Near you radius must be at most 50'],
+    [{ maxFavouriteStores: 0 }, 'Stores in My restaurants must be at least 1'],
+    [{ maxFavouriteStores: 201 }, 'Stores in My restaurants must be at most 200'],
+    [{ storeRankWeightDistance: 101 }, 'Distance weight must be at most 100'],
+    // site_settings_store_rank_weights_sum: a lone weight, or three that miss 100, never reach the database.
+    [{ storeRankWeightDistance: 60 }, 'three ranking weights together'],
+    [
+      { storeRankWeightDistance: 50, storeRankWeightRating: 30, storeRankWeightPopularity: 21 },
+      'adding up to 100',
+    ],
   ])('400 VALIDATION_ERROR for %j', async (body, message) => {
     const res = await api().patch('/api/admin/settings').set(bearer(admin)).send(body);
     expect(res.status).toBe(400);
@@ -195,6 +211,38 @@ describe('admin settings: read and validate', () => {
 });
 
 describe('admin settings: configuration fields', () => {
+  it('takes the discovery settings at their bounds and shows them in GET /api/config', async () => {
+    for (const body of [
+      {
+        discoveryRadiusKm: 1,
+        maxFavouriteStores: 1,
+        storeRankWeightDistance: 100,
+        storeRankWeightRating: 0,
+        storeRankWeightPopularity: 0,
+      },
+      {
+        discoveryRadiusKm: 50,
+        maxFavouriteStores: 200,
+        storeRankWeightDistance: 0,
+        storeRankWeightRating: 0,
+        storeRankWeightPopularity: 100,
+      },
+    ]) {
+      const res = await api().patch('/api/admin/settings').set(bearer(admin)).send(body);
+      expect(res.status).toBe(200);
+      expect(res.body.settings).toMatchObject(body);
+      const { discovery } = (await api().get('/api/config')).body;
+      expect(discovery).toMatchObject({
+        radiusKm: body.discoveryRadiusKm,
+        rankWeights: {
+          distance: body.storeRankWeightDistance,
+          rating: body.storeRankWeightRating,
+          popularity: body.storeRankWeightPopularity,
+        },
+      });
+    }
+  });
+
   it('accepts every new field at its bounds and returns them', async () => {
     const low = {
       maxLinesPerOrder: 1,

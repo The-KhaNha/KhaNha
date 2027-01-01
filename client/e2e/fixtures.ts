@@ -97,6 +97,10 @@ export const summary = ({ id, slug, name, tagline, imageUrl, area, brand, ...ope
   openState: open.openState,
   nextChangeAt: open.nextChangeAt,
   openLabel: open.openLabel,
+  rating: open.rating,
+  tags: [] as string[],
+  location: null,
+  popularity: 0 as const,
 });
 
 /** A store as GET /stores/:storeId/manage answers it (any status). */
@@ -115,6 +119,8 @@ export const managed = (s: Store, over: Partial<ManagedStore> = {}): ManagedStor
   description: s.description,
   imageUrl: s.imageUrl,
   createdAt: '2026-11-01T00:00:00Z',
+  tags: [],
+  location: null,
   ...over,
 });
 

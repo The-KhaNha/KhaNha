@@ -27,6 +27,7 @@ export type ErrorCode =
   | 'MFA_REQUIRED'
   | 'MENU_FULL'
   | 'ANNOUNCEMENT_LIMIT_REACHED'
+  | 'FAVOURITES_LIMIT_REACHED'
   | 'STORE_NOT_READY'
   | 'UPLOAD_INVALID'
   | 'CLIENT_OUTDATED'
@@ -128,6 +129,12 @@ export interface MenuFullDetails {
   max: number;
 }
 
+/** My restaurants at its cap (FAVOURITES_LIMIT_REACHED, P12.3): the most stores one account may keep. */
+export interface FavouritesLimitDetails {
+  kind: 'favouritesLimit';
+  max: number;
+}
+
 /** Which cart line's options were refused (P3.2), and the group when the refusal is about one. */
 export interface ModifierErrorDetails {
   kind: 'modifier';
@@ -180,7 +187,8 @@ export type ErrorDetails =
   | StorePausedDetails
   | StoreNotReadyDetails
   | UploadInvalidDetails
-  | MenuFullDetails;
+  | MenuFullDetails
+  | FavouritesLimitDetails;
 
 /**
  * A dependency (Supabase's database or Auth, later the payment provider) failed or could not be reached. The error
@@ -661,6 +669,15 @@ export const announcementLimitReached = (max: number): AppError =>
     409,
     'ANNOUNCEMENT_LIMIT_REACHED',
     `At most ${max} posted slides can be up or scheduled at once. End or delete one first.`,
+  );
+
+/** The account already keeps max_favourite_stores stores (P12.3). Nothing changes. */
+export const favouritesLimitReached = (max: number): AppError =>
+  new AppError(
+    409,
+    'FAVOURITES_LIMIT_REACHED',
+    `My restaurants can hold at most ${max} places. Remove one first.`,
+    { kind: 'favouritesLimit', max },
   );
 
 /** Another store already has the slug a new branch asked for (or was given from its name). */

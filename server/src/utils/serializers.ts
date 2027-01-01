@@ -1,3 +1,4 @@
+import { publicLocation, type PopularityBucket } from '../domain/discovery';
 import type { PricingGroup } from '../domain/pricing';
 import { mediaStore } from '../integrations/media';
 import type { QueryData } from '@supabase/supabase-js';
@@ -333,6 +334,11 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     pickupReminderMinutes: settings.pickup_reminder_minutes,
     whatsappMonthlyTemplateCap: settings.whatsapp_monthly_template_cap,
     maxPendingCheckouts: settings.max_pending_checkouts,
+    discoveryRadiusKm: settings.discovery_radius_km,
+    storeRankWeightDistance: settings.store_rank_weight_distance,
+    storeRankWeightRating: settings.store_rank_weight_rating,
+    storeRankWeightPopularity: settings.store_rank_weight_popularity,
+    maxFavouriteStores: settings.max_favourite_stores,
     maxActiveAnnouncements: settings.max_active_announcements,
     maxBannerSlides: settings.max_banner_slides,
     newItemDays: settings.new_item_days,
@@ -414,6 +420,11 @@ export function toManagedStoreDto(store: Tables<'stores'>): ManagedStoreDto {
     description: store.description,
     imageUrl: store.image_url,
     createdAt: toIso(store.created_at),
+    tags: store.tags,
+    location:
+      store.latitude === null || store.longitude === null
+        ? null
+        : { lat: Number(store.latitude), lng: Number(store.longitude) },
   };
 }
 
@@ -421,6 +432,7 @@ export function toStoreSummaryDto(
   store: StoreWithBrand,
   open: OpenFields,
   rating: StoreRatingDto | null,
+  popularity: PopularityBucket,
 ): StoreSummaryDto {
   return {
     id: store.id,
@@ -432,6 +444,9 @@ export function toStoreSummaryDto(
     brand: store.brand,
     ...open,
     rating,
+    tags: store.tags,
+    location: publicLocation(store.latitude, store.longitude),
+    popularity,
   };
 }
 

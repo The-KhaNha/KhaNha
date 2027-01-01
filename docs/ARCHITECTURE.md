@@ -1085,8 +1085,10 @@ sequenceDiagram
 P7-B.3b/3c (D11, D12). Every message to a café's number is the bot's, a second front door that never has rules of
 its own: it reads the menu the website serves and answers as the linked profile through the website's services.
 The website comes first and keeps coming back: the greeting is the café, its open state and an **Order on the
-website** link button, then **Message the café**, **Call** and **My orders**, then a list with **Order in WhatsApp**
-(`whatsapp_ordering`) and **Help**; every reply about ordering carries the website link.
+website** link button, then three buttons, **Message the café**, **Order here** (`whatsapp_ordering`; **Call** when
+it is off) and **My orders**, then a list with **Call** (when ordering took its button) and **Help**. Typed "menu",
+"order" or "food" opens the categories when ordering is on (the greeting otherwise; "hi" always greets). Every reply
+about ordering carries the website link.
 
 ```mermaid
 flowchart LR
@@ -1097,7 +1099,7 @@ flowchart LR
   B -->|Message the café| X{inbox on? own number?}
   X -->|inbox| I[chat STAFF: the board WhatsApp tab answers]
   X -->|own number| N[wa.me link to the café own number]
-  B -->|Order in WhatsApp| C[chat cart: items and quantities, no price]
+  B -->|Order here, or typed menu| C[chat cart: items and quantities, no price]
   C -->|Review and pay| H[cart_handoffs: one-time link, cart kept until opened]
   H -->|/cart#handoff=| Web[the website claims it, prices and takes the order]
   Web -->|Get updates on WhatsApp| K[link_whatsapp_from_order or a link code]
@@ -1108,6 +1110,12 @@ have a chat the bot only listens for "Back to the menu"; `hand_back_chats` retur
 chat does not do goes to the website with the item's own link (`/s/<slug>/menu?item=<id>` opens it): an item with a
 required option, options, a note, and every pre-order. Code: `domain/whatsappBot.ts`, `services/whatsappChat.service.ts`;
 the jobs side is [JOBS.md](JOBS.md#whatsapp), the routes [API.md](API.md#whatsapp).
+
+**History (P16).** Every turn saves its messages in the turn's own transaction: the customer's (a tap as the label
+they saw) and the bot's replies. The café reads every chat, whatever its mode, and replies only to one handed to it
+([SCHEMA.md](SCHEMA.md#whatsapp_messages)). Kept 90 days. Not kept: `LINK` and `STOP` and their answers, which the
+worker handles before the bot's turn. The list's first page also carries the chats the staff have (up to 100; each goes
+back to the bot after 24 hours), so one waiting for an answer never falls past a page of newer bot chats.
 
 **The cart handoff (P7-B PR 26).** "Review and pay" with ordering on and a non-empty cart saves the cart to
 `cart_handoffs` in the turn's own transaction and sends the link; the chat keeps its cart. The website claims it once,
