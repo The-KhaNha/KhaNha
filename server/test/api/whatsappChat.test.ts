@@ -289,7 +289,7 @@ describe('the inbox (PR 23)', () => {
     expect(app.fake.sent.length).toBe(before);
   });
 
-  it('"Hand back to the bot" takes the chat out of the inbox', async () => {
+  it('"Hand back to the bot" gives the chat back to the bot; it stays listed', async () => {
     const { chat } = await handedOver();
     expect(
       (
@@ -299,7 +299,11 @@ describe('the inbox (PR 23)', () => {
       ).status,
     ).toBe(204);
     const list = await request(server).get(`/api/stores/${store.a}/chats`).set(as(staffA));
-    expect((list.body.chats as { id: string }[]).map((c) => c.id)).not.toContain(chat.id);
+    // It stays listed since P16 (every chat is), now with the bot: no longer one the staff answer.
+    const listed = (list.body.chats as { id: string; mode: string }[]).find(
+      (c) => c.id === chat.id,
+    );
+    expect(listed?.mode).toBe('BOT');
   });
 
   it("another store's staff see nothing: its route is 403 and its own route with this chat is 404", async () => {
@@ -323,7 +327,7 @@ describe('the inbox (PR 23)', () => {
   it('the inbox off: the list says so, and "Message the café" without an own number is not offered', async () => {
     await setStore('a', { whatsapp_inbox_enabled: false });
     const list = await request(server).get(`/api/stores/${store.a}/chats`).set(as(staffA));
-    expect(list.body).toEqual({ inbox: false, chats: [] });
+    expect(list.body).toEqual({ inbox: false, chats: [], nextCursor: null });
     const from = sender();
     const sent = await tap('a', from, 'CHAT');
     expect((await chatOf('a', from)).mode).toBe('BOT');
