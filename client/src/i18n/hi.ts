@@ -798,6 +798,8 @@ const hi: Record<string, string> = {
   'With you': 'आपके पास',
   'Bot: {message}': 'बॉट: {message}',
   'Load earlier': 'पुराने मैसेज दिखाएँ',
+  'New order: open the board': 'नया ऑर्डर: बोर्ड खोलें',
+  "Can't check for new orders": 'नए ऑर्डर जाँचे नहीं जा सके',
   'New messages': 'नए मैसेज',
   'Pick a chat to read it': 'पढ़ने के लिए कोई चैट चुनें',
   'The WhatsApp inbox is off': 'व्हाट्सऐप इनबॉक्स बंद है',

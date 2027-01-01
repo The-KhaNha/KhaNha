@@ -140,6 +140,7 @@ const DONE: string[] = [
   '/src/features/orders/StaffAcceptCountdown.tsx',
   '/src/features/orders/StaffBoard.tsx',
   '/src/features/orders/StaffFilters.tsx',
+  '/src/features/orders/StaffNewOrderNotice.tsx',
   '/src/features/orders/StaffHeader.tsx',
   '/src/features/orders/StaffPrepList.tsx',
   '/src/features/orders/StaffPreorders.tsx',

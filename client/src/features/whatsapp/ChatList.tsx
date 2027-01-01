@@ -19,12 +19,7 @@ export function ChatStatePill({ state }: { state: ChatState }) {
   const t = useT();
   if (state === 'YOU') return <Pill tone="success">{t('With you')}</Pill>;
   if (state === 'CLOSED') return <Pill tone="warning">{t('Closed')}</Pill>;
-  // Slate, the "off" colour: no Pill tone has it.
-  return (
-    <span className="whitespace-nowrap rounded-full bg-cancel-50 px-2.5 py-1 text-xs font-semibold text-cancel-700">
-      {t('With the bot')}
-    </span>
-  );
+  return <Pill tone="slate">{t('With the bot')}</Pill>;
 }
 
 interface ChatListProps {
@@ -129,6 +124,8 @@ function ChatRow({
     <Link
       to={to}
       replace={replace}
+      // One pane: the thread's "All chats" can then go back to this entry instead of adding a second list.
+      state={replace ? undefined : { fromList: true }}
       aria-current={selected ? 'page' : undefined}
       className={cn(
         'flex min-h-11 items-center gap-3 rounded-tile border px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',

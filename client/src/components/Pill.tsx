@@ -9,6 +9,8 @@ const tones = {
   danger: 'bg-brand-100 text-brand-700 ring-1 ring-inset ring-brand-500/40',
   neutral: 'bg-surface-2 text-muted',
   brand: 'bg-brand-50 text-brand-700',
+  // "Off", as a cancelled order is.
+  slate: 'bg-cancel-50 text-cancel-700',
 };
 
 export type PillTone = keyof typeof tones;

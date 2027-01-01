@@ -31,6 +31,7 @@ const runsRead = vi.hoisted(() => ({ data: null as unknown, error: null as unkno
 const boardProps = vi.hoisted(() => ({
   orders: [] as { id: string }[] | null,
   preorders: undefined as undefined | { waiting: { id: string }[] },
+  fresh: [] as string[],
 }));
 vi.mock('../features/orders/useOrderRuns', () => ({
   useOrderRuns: () => ({ ...runsRead, reload: () => {} }),
@@ -44,7 +45,9 @@ vi.mock('../features/orders/StaffBoard', () => ({
     connectionAction,
     orders,
     preorders,
+    freshIds,
   }: {
+    freshIds: ReadonlySet<string>;
     orders: { id: string }[] | null;
     preorders?: { waiting: { id: string }[] };
     onReject?: (o: unknown, choice: unknown) => void;
@@ -60,6 +63,7 @@ vi.mock('../features/orders/StaffBoard', () => ({
     boardRenders.count += 1;
     boardProps.orders = orders;
     boardProps.preorders = preorders;
+    boardProps.fresh = [...freshIds];
     return (
       <>
         {onVerify && (
@@ -699,6 +703,29 @@ describe('the WhatsApp link', () => {
     expect(screen.getByText("Can't load the WhatsApp chats")).toBeInTheDocument();
     act(() => screen.getByRole('button', { name: /Retry/ }).click());
     expect(chatsRead.reload).toHaveBeenCalled();
+  });
+});
+
+describe('StaffDashboardPage arrivals', () => {
+  afterEach(() => {
+    board.orders = [];
+  });
+
+  it('flashes an order that arrived while another page was up', () => {
+    signInAt('cafe');
+    const open = () =>
+      render(
+        <MemoryRouter initialEntries={['/staff/cafe']}>
+          <Routes>
+            <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    board.orders = [makeOrder({ id: 'before' })] as never[];
+    open().unmount();
+    board.orders = [makeOrder({ id: 'before' }), makeOrder({ id: 'while-away' })] as never[];
+    open();
+    expect(boardProps.fresh).toEqual(['while-away']);
   });
 });
 

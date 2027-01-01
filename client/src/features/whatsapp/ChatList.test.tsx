@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../services/api';
 import type { WhatsAppChat, WhatsAppChatPreview } from '../../types/api';
@@ -91,6 +91,19 @@ describe('ChatList', () => {
     expect(screen.getByText('Voice message')).toBeInTheDocument();
     expect(screen.queryByText('audio')).not.toBeInTheDocument();
     expect(screen.getByText('Message the café')).toBeInTheDocument();
+  });
+
+  it('tells the thread it was opened from the list, except beside it', () => {
+    const State = () => <output>{JSON.stringify(useLocation().state)}</output>;
+    const chats = page([chat()]);
+    render(
+      <MemoryRouter>
+        <Harness chats={chats} />
+        <State />
+      </MemoryRouter>,
+    );
+    fireEvent.click(row(/Asha/));
+    expect(screen.getByText('{"fromList":true}')).toBeInTheDocument();
   });
 
   it('loads older pages by the cursor, keeping one row per chat', async () => {

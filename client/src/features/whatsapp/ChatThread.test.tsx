@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../services/api';
 import type { WhatsAppChat, WhatsAppChatMessage } from '../../types/api';
@@ -359,5 +359,82 @@ describe('ChatThread', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New messages' }));
     expect(box.scrollTop).toBe(1000);
     expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
+  });
+
+  it('drops a message the server no longer has, and keeps the ones loaded earlier', async () => {
+    const at = (n: number, body: string) => ({ ...message(body), createdAt: hours(-n) });
+    thread.current.data = { chat: chat(), messages: [at(3, 'hi'), at(1, 'refused reply')] };
+    const { rerender } = open();
+    thread.current = { ...thread.current, data: { chat: chat(), messages: [at(3, 'hi')] } };
+    rerender(el());
+    expect(screen.queryByText('refused reply')).not.toBeInTheDocument();
+
+    const page = Array.from({ length: 200 }, (_, i) => at(2, `n${i}`));
+    thread.current = { ...thread.current, data: { chat: chat(), messages: page } };
+    rerender(el());
+    svc.fetchChatThread.mockResolvedValue({ chat: chat(), messages: [at(9, 'first of all')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }));
+    await screen.findByText('first of all');
+    thread.current = { ...thread.current, data: { chat: chat(), messages: page.slice(1) } };
+    rerender(el());
+    // A short page is the whole history, so nothing older survives it; a full one keeps the older pages.
+    expect(screen.queryByText('first of all')).not.toBeInTheDocument();
+  });
+
+  it('keeps the older pages when a full first page is polled again', async () => {
+    const at = (n: number, body: string) => ({ ...message(body), createdAt: hours(-n) });
+    const page = Array.from({ length: 200 }, (_, i) => at(2, `n${i}`));
+    thread.current.data = { chat: chat(), messages: page };
+    const { rerender } = open();
+    svc.fetchChatThread.mockResolvedValue({ chat: chat(), messages: [at(9, 'first of all')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }));
+    await screen.findByText('first of all');
+    thread.current = { ...thread.current, data: { chat: chat(), messages: [...page] } };
+    rerender(el());
+    expect(screen.getByText('first of all')).toBeInTheDocument();
+  });
+
+  it('announces only what arrives, never the history or an earlier page', async () => {
+    const at = (n: number, body: string) => ({ ...message(body), createdAt: hours(-n) });
+    const page = Array.from({ length: 200 }, (_, i) => at(2, `n${i}`));
+    thread.current.data = { chat: chat(), messages: page };
+    const { rerender } = open();
+    const log = screen.getByRole('log');
+    expect(screen.getByTestId('chat-messages')).not.toHaveAttribute('aria-live');
+    svc.fetchChatThread.mockResolvedValue({ chat: chat(), messages: [at(9, 'first of all')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }));
+    await screen.findByText('first of all');
+    expect(log).toBeEmptyDOMElement();
+    thread.current = {
+      ...thread.current,
+      data: { chat: chat(), messages: [...page, at(0, 'just now')] },
+    };
+    rerender(el());
+    expect(log).toHaveTextContent('just now');
+    expect(log).not.toHaveTextContent('n0');
+  });
+
+  it.each([
+    ['opened from the list, "All chats" goes back to it', { fromList: true }, '/list'],
+    ['on a deep link, "All chats" takes the chat’s place', null, '/staff/cafe/chats'],
+  ])('%s', (_name, state, path) => {
+    const Where = () => <output>{useLocation().pathname}</output>;
+    render(
+      <MemoryRouter
+        initialEntries={['/list', { pathname: '/staff/cafe/chats/c1', state }]}
+        initialIndex={1}
+      >
+        <ChatThread
+          storeId="s1"
+          chatId="c1"
+          inbox
+          backTo="/staff/cafe/chats"
+          onReleased={released}
+        />
+        <Where />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('link', { name: 'All chats' }));
+    expect(screen.getByText(path)).toBeInTheDocument();
   });
 });

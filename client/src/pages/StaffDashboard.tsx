@@ -20,16 +20,14 @@ import { useMediaQuery } from '../lib/useMediaQuery';
 import { StaffFilters } from '../features/orders/StaffFilters';
 import { StaffOrderCardSkeleton } from '../features/orders/StaffOrderCard';
 import { StaffHeader } from '../features/orders/StaffHeader';
-import { useOrders } from '../features/orders/useOrders';
-import { useOrderRuns } from '../features/orders/useOrderRuns';
+import { boardSeen } from '../features/orders/boardMemory';
+import { useBoardOrders } from '../features/orders/useBoardOrders';
 import { useOrderAlert } from '../features/orders/useOrderAlert';
-import { useNow } from '../lib/useNow';
 import {
   LANES_MEDIA,
   countByFilter,
   matchesSearch,
   queueOrder,
-  splitPreorders,
   alertOrders,
   visibleActionErrors,
   type CancelChoice,
@@ -111,13 +109,6 @@ export function StaffDashboardPage() {
   const [verifying, setVerifying] = useState<Order | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  // Once a minute: the tickets' "Late" and "ago" move without a timer per card.
-  const minute = Math.floor(useNow(60_000).getTime() / 60_000) * 60_000;
-  // Keeps polling in the Stock view: an unchanged list is a bodiless 304, and the board is current when staff switch back.
-  const { orders, isLoading, error, retry, mutate, updatedAt } = useOrders({
-    audience: 'staff',
-    storeId,
-  });
   const {
     store,
     mutate: mutateStore,
@@ -125,22 +116,22 @@ export function StaffDashboardPage() {
     retry: retryStore,
   } = useStoreByRef(storeSlug, polling.staffBoardMs);
   const preordersOn = storeFeatures.order_windows === true;
-  const runs = useOrderRuns(storeId, preordersOn);
-  const runsLoading = preordersOn && runs.data === null && runs.error === null;
-  // A store with pre-orders off keeps none waiting, whatever an earlier read left. While the reads fail, the last copy
-  // cannot say a cutoff has passed, so this device's clock does: that run's orders join the live lanes.
-  const shownRuns = useMemo(() => {
-    if (!preordersOn || !runs.data) return null;
-    if (!runs.error) return runs.data;
-    return runs.data.map((r) => ({ ...r, closed: r.closed || Date.parse(r.cutoffAt) <= minute }));
-  }, [preordersOn, runs.data, runs.error, minute]);
-  // Pre-orders still waiting for their cutoff are out of the live lanes, the chips and their counts.
-  const { live, waiting: preordersWaiting } = useMemo(
-    () => splitPreorders(orders ?? [], shownRuns, runsLoading),
-    [orders, shownRuns, runsLoading],
-  );
+  const {
+    orders,
+    isLoading,
+    error,
+    retry,
+    mutate,
+    updatedAt,
+    minute,
+    runs,
+    runsLoading,
+    shownRuns,
+    live,
+    preordersWaiting,
+  } = useBoardOrders(storeId, preordersOn);
   // A pre-order placed days ahead is no news for the kitchen now: it rings when its cutoff brings it into the lanes.
-  const alert = useOrderAlert(alertOrders(orders, live, runsLoading));
+  const alert = useOrderAlert(alertOrders(orders, live, runsLoading), storeId);
   const wide = useMediaQuery(LANES_MEDIA);
   const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
@@ -161,21 +152,27 @@ export function StaffDashboardPage() {
   const [leavingIds, setLeavingIds] = useState<ReadonlySet<string>>(new Set());
   const leaveTimers = useRef<number[]>([]);
 
-  // Orders seen since the board opened. The first fetch marks everything as seen; later arrivals flash.
-  // Derived during render when `orders` changes (React's "adjust state on prop change" pattern).
+  // Orders this tab's board has shown. A store's first fetch marks everything as seen; later arrivals flash, also ones
+  // that came while another page was up. Derived during render when `orders` changes (React's "adjust state on prop
+  // change" pattern).
   const [arrivals, setArrivals] = useState<{
     orders: Order[] | undefined;
+    storeId: string | undefined;
     seen: ReadonlySet<string> | null;
     fresh: ReadonlySet<string>;
-  }>({ orders: undefined, seen: null, fresh: new Set() });
-  if (orders && orders !== arrivals.orders) {
-    const { seen } = arrivals;
+  }>({ orders: undefined, storeId: undefined, seen: null, fresh: new Set() });
+  if (storeId && orders && orders !== arrivals.orders) {
+    const seen = arrivals.storeId === storeId ? arrivals.seen : (boardSeen.get(storeId) ?? null);
     setArrivals({
       orders,
+      storeId,
       seen: new Set([...(seen ?? []), ...orders.map((o) => o.id)]),
       fresh: new Set(seen ? orders.filter((o) => !seen.has(o.id)).map((o) => o.id) : []),
     });
   }
+  useEffect(() => {
+    if (arrivals.storeId && arrivals.seen) boardSeen.set(arrivals.storeId, arrivals.seen);
+  }, [arrivals]);
   const freshIds = arrivals.fresh;
 
   useEffect(() => () => leaveTimers.current.forEach((t) => window.clearTimeout(t)), []);

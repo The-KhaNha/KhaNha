@@ -9,6 +9,7 @@ import { formatDayLabel } from '../../lib/format';
 import { tr, useT } from '../../lib/i18n';
 import { useNow } from '../../lib/useNow';
 import { randomUuid } from '../../lib/uuid';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ApiError } from '../../services/api';
 import { releaseChat, sendChatReply } from '../../services/whatsapp';
 import type { WhatsAppChat } from '../../types/api';
@@ -47,6 +48,13 @@ export function ChatThread({ storeId, chatId, chat, inbox, backTo, onReleased }:
     heightBefore.current = scroller.current?.scrollHeight ?? null;
   });
   const now = useNow(WINDOW_TICK_MS);
+  const navigate = useNavigate();
+  const fromList = (useLocation().state as { fromList?: boolean } | null)?.fromList === true;
+  // The newest message's time at the first load: only what is newer is announced, never a page loaded with it or above.
+  const [since, setSince] = useState<string>();
+  // (`useKept` takes a page in during render, so the first pass still has none.)
+  if (since === undefined && thread.data && (messages.length || !thread.data.messages.length))
+    setSince(messages.at(-1)?.createdAt ?? '');
   const [draft, setDraft] = useState('');
   // The handover the draft was written under: a poll that brings a newer one does not carry the draft over to it. After
   // a 409 CHAT_HANDED_OVER_AGAIN it is cleared, so sending again is the member's choice for the new one.
@@ -147,6 +155,22 @@ export function ChatThread({ storeId, chatId, chat, inbox, backTo, onReleased }:
     });
   }
 
+  const rows = messages.map((m, i) => {
+    const day = formatDayLabel(m.createdAt, now, t);
+    const before = messages[i - 1];
+    return {
+      arrived: since !== undefined && m.createdAt > since,
+      node: (
+        <Fragment key={m.id}>
+          {(!before || formatDayLabel(before.createdAt, now, t) !== day) && (
+            <p className="text-center text-caption font-semibold text-muted">{day}</p>
+          )}
+          <ChatBubble message={m} />
+        </Fragment>
+      ),
+    };
+  });
+
   const name = current ? chatName(current, t) : t('WhatsApp customer');
   return (
     // Scrolls as a whole only when the header and composer leave no room (a phone on its side, very large text).
@@ -157,6 +181,11 @@ export function ChatThread({ storeId, chatId, chat, inbox, backTo, onReleased }:
             variant="ghost"
             to={backTo}
             replace
+            onClick={(e) => {
+              if (!fromList) return;
+              e.preventDefault();
+              void navigate(-1);
+            }}
             iconLeft={<ArrowLeft className="h-4 w-4" aria-hidden />}
           >
             {t('All chats')}
@@ -196,7 +225,6 @@ export function ChatThread({ storeId, chatId, chat, inbox, backTo, onReleased }:
             setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK);
           }}
           className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-surface-2 p-3 [overflow-anchor:none]"
-          aria-live="polite"
         >
           {thread.isLoading ? (
             <div aria-busy aria-label={t('Loading messages')}>
@@ -239,18 +267,11 @@ export function ChatThread({ storeId, chatId, chat, inbox, backTo, onReleased }:
                   {t('Load earlier')}
                 </Button>
               )}
-              {messages.map((m, i) => {
-                const day = formatDayLabel(m.createdAt, now, t);
-                const before = messages[i - 1];
-                return (
-                  <Fragment key={m.id}>
-                    {(!before || formatDayLabel(before.createdAt, now, t) !== day) && (
-                      <p className="text-center text-caption font-semibold text-muted">{day}</p>
-                    )}
-                    <ChatBubble message={m} />
-                  </Fragment>
-                );
-              })}
+              {rows.filter((r) => !r.arrived).map((r) => r.node)}
+              {/* A log announces what is added to it, so the history stays outside. */}
+              <div role="log" className="space-y-2">
+                {rows.filter((r) => r.arrived).map((r) => r.node)}
+              </div>
             </>
           )}
         </div>

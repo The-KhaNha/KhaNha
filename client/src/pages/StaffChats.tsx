@@ -1,13 +1,15 @@
-import { useEffect } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, MessageCircle } from 'lucide-react';
 import { ButtonLink } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
 import { LangSwitch } from '../components/LangSwitch';
+import { Skeleton } from '../components/Skeleton';
 import { useAuthStore } from '../features/auth/authStore';
 import { ownedBranch } from '../features/manage/manageRules';
 import { useMyBrands } from '../features/manage/useManage';
+import { StaffNewOrderNotice } from '../features/orders/StaffNewOrderNotice';
 import { ChatList } from '../features/whatsapp/ChatList';
 import { ChatThread } from '../features/whatsapp/ChatThread';
 import { useChatList, useChats } from '../features/whatsapp/useChats';
@@ -24,6 +26,15 @@ export function StaffChatsPage() {
   const t = useT();
   const navigate = useNavigate();
   const { storeSlug = '', chatId } = useParams();
+  const fromList = (useLocation().state as { fromList?: boolean } | null)?.fromList === true;
+  // The chat on screen now, for an answer that lands after the member moved on (or left the page).
+  const openChat = useRef(chatId);
+  useEffect(() => {
+    openChat.current = chatId;
+    return () => {
+      openChat.current = undefined;
+    };
+  }, [chatId]);
   useEffect(() => {
     if (storeSlug) rememberStore(storeSlug);
   }, [storeSlug]);
@@ -46,16 +57,18 @@ export function StaffChatsPage() {
 
   const inbox = chats.data?.inbox !== false;
   const off = !inbox && !chatId;
+  // On a phone with a chat open, the thread has the screen; until the store is known there is no thread yet.
+  const threadOnly = !wide && chatId !== undefined && storeId !== undefined;
   return (
     <div className="flex h-dvh flex-col">
       {/* On a phone with a chat open the thread's own header is the only one. */}
       <header
         className={cn(
           'flex flex-wrap items-center gap-2 border-b border-line px-3 py-1',
-          !wide && chatId && 'sr-only',
+          threadOnly && 'sr-only',
         )}
       >
-        {(wide || !chatId) && (
+        {!threadOnly && (
           <ButtonLink
             variant="ghost"
             to={board}
@@ -65,8 +78,9 @@ export function StaffChatsPage() {
           </ButtonLink>
         )}
         <h1 className="min-w-0 flex-1 text-lead font-bold">{t('WhatsApp')}</h1>
-        {(wide || !chatId) && <LangSwitch />}
+        {!threadOnly && <LangSwitch />}
       </header>
+      {storeId && <StaffNewOrderNotice key={storeId} storeId={storeId} board={board} />}
       {!membership && !branch && brands.error ? (
         <ErrorState
           title={t('Unable to load your stores.')}
@@ -74,6 +88,11 @@ export function StaffChatsPage() {
           onRetry={brands.reload}
           unreachable={brands.error.isUnreachable}
         />
+      ) : !storeId ? (
+        <div className="space-y-3 p-3" aria-busy aria-label={t('Loading chats')}>
+          <Skeleton className="h-16 rounded-tile" />
+          <Skeleton className="h-16 rounded-tile" />
+        </div>
       ) : off ? (
         <EmptyState icon={MessageCircle} tone="neutral" title={t('The WhatsApp inbox is off')} />
       ) : (
@@ -97,20 +116,21 @@ export function StaffChatsPage() {
                   title={t('Pick a chat to read it')}
                 />
               ) : (
-                storeId && (
-                  <ChatThread
-                    key={chatId}
-                    storeId={storeId}
-                    chatId={chatId}
-                    chat={list.chats.find((c) => c.id === chatId)}
-                    inbox={inbox}
-                    backTo={wide ? undefined : base}
-                    onReleased={() => {
-                      chats.reload();
-                      void navigate(base, { replace: true });
-                    }}
-                  />
-                )
+                <ChatThread
+                  key={chatId}
+                  storeId={storeId}
+                  chatId={chatId}
+                  chat={list.chats.find((c) => c.id === chatId)}
+                  inbox={inbox}
+                  backTo={wide ? undefined : base}
+                  onReleased={() => {
+                    chats.reload();
+                    if (openChat.current !== chatId) return;
+                    // Back to the list's own entry where there is one, as "All chats" does.
+                    if (!wide && fromList) void navigate(-1);
+                    else void navigate(base, { replace: true });
+                  }}
+                />
               )}
             </div>
           )}

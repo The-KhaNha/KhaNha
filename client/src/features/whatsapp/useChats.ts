@@ -32,17 +32,29 @@ const MESSAGE_PAGE = 200;
 /**
  * Every item seen in the polled first page plus the older pages loaded by hand, the latest copy of each winning. Kept,
  * not concatenated: what new arrivals push off the first page would otherwise fall between it and the older pages.
+ * With `range`, the page is a contiguous stretch in time: it replaces all that is kept from its oldest item on (all of
+ * it when the page is short, so the whole history), and a row the server deleted leaves.
  */
-function useKept<T extends { id: string }>(latest: T[] | undefined) {
+function useKept<T extends { id: string }>(
+  latest: T[] | undefined,
+  range?: { timeOf: (x: T) => string; pageSize: number },
+) {
   const [state, setState] = useState(() => ({
     latest: undefined as T[] | undefined,
     kept: new Map<string, T>(),
   }));
-  if (latest !== state.latest)
+  if (latest !== state.latest) {
+    let before = [...state.kept];
+    if (range && latest) {
+      const times = latest.map(range.timeOf).sort();
+      const oldest = latest.length < range.pageSize ? '' : times[0]!;
+      before = before.filter(([, x]) => range.timeOf(x) < oldest);
+    }
     setState({
       latest,
-      kept: new Map([...state.kept, ...(latest ?? []).map((x) => [x.id, x] as const)]),
+      kept: new Map([...before, ...(latest ?? []).map((x) => [x.id, x] as const)]),
     });
+  }
   return {
     items: [...state.kept.values()],
     addOlder: (older: T[]) =>
@@ -103,7 +115,10 @@ export function useChatList(storeId: string, chats: ReturnType<typeof useChats>)
 /** One chat's thread with its older messages, oldest first. `onOlder` runs just before they are added. */
 export function useThreadMessages(storeId: string, chatId: string, onOlder: () => void) {
   const thread = useChatThread(storeId, chatId);
-  const { items, addOlder } = useKept(thread.data?.messages);
+  const { items, addOlder } = useKept(thread.data?.messages, {
+    timeOf: (m) => m.createdAt,
+    pageSize: MESSAGE_PAGE,
+  });
   const older = useOlder();
   const [more, setMore] = useState<boolean>();
   const messages = items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));

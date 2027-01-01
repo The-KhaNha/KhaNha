@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { useEffect } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../features/auth/authStore';
 import { StaffChatsPage } from './StaffChats';
@@ -16,14 +17,32 @@ vi.mock('../features/whatsapp/useChats', () => ({
   useChats: () => chats,
   useChatList: () => ({ chats: chats.data.chats, hasMore: false }),
 }));
+const released = vi.hoisted(() => ({ calls: {} as Record<string, () => void> }));
 vi.mock('../features/whatsapp/ChatThread', () => ({
-  ChatThread: ({ chatId, backTo }: { chatId: string; backTo?: string }) => (
-    <>
-      <p>Thread {chatId}</p>
-      {backTo && <a href={backTo}>All chats</a>}
-    </>
-  ),
+  ChatThread: ({
+    chatId,
+    backTo,
+    onReleased,
+  }: {
+    chatId: string;
+    backTo?: string;
+    onReleased: () => void;
+  }) => {
+    // As the real one: the answer comes back to the handler of the render the tap was on.
+    released.calls[chatId] = onReleased;
+    return (
+      <>
+        <p>Thread {chatId}</p>
+        {backTo && <a href={backTo}>All chats</a>}
+      </>
+    );
+  },
 }));
+vi.mock('../features/orders/StaffNewOrderNotice', () => ({
+  StaffNewOrderNotice: ({ storeId }: { storeId: string }) => <p>Order watch {storeId}</p>,
+}));
+const brandsRead = vi.hoisted(() => ({ data: null, error: null, reload: () => {} }));
+vi.mock('../features/manage/useManage', () => ({ useMyBrands: () => brandsRead }));
 
 const chat = (id: string, customerName: string) => ({
   id,
@@ -40,7 +59,14 @@ const screenWidth = (wide: boolean) =>
     addEventListener: () => {},
     removeEventListener: () => {},
   }));
-const Where = () => <output>{useLocation().pathname}</output>;
+const go = { to: (_path: string) => {} };
+const Where = () => {
+  const navigate = useNavigate();
+  useEffect(() => {
+    go.to = (path) => void navigate(path);
+  });
+  return <output>{useLocation().pathname}</output>;
+};
 const open = (path: string) =>
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -101,5 +127,42 @@ describe('StaffChatsPage', () => {
     screenWidth(false);
     open('/staff/other/chats');
     expect(screen.getByText('The board')).toBeInTheDocument();
+  });
+
+  it('keeps watching for new orders while the chats are open', () => {
+    screenWidth(false);
+    open('/staff/cafe/chats/c1');
+    expect(screen.getByText('Order watch s1')).toBeInTheDocument();
+  });
+
+  it('after a hand-back, goes to the list only if that chat is still the open one', () => {
+    screenWidth(true);
+    open('/staff/cafe/chats/c1');
+    const first = released.calls['c1']!;
+    fireEvent.click(screen.getByRole('link', { name: /Ravi/ }));
+    act(() => first());
+    expect(screen.getByRole('status')).toHaveTextContent('/staff/cafe/chats/c2');
+    act(() => released.calls['c2']!());
+    expect(screen.getByRole('status')).toHaveTextContent(/\/chats$/);
+  });
+
+  it('does not pull someone back from the board after a late hand-back', () => {
+    screenWidth(true);
+    open('/staff/cafe/chats/c1');
+    const first = released.calls['c1']!;
+    act(() => go.to('/staff/cafe'));
+    act(() => first());
+    expect(screen.getByText('The board')).toBeInTheDocument();
+  });
+
+  it('while an owner’s stores load, a phone shows the header with Back and a loading state', () => {
+    screenWidth(false);
+    useAuthStore.setState({
+      token: 't',
+      user: { role: 'CUSTOMER', ownedBrands: ['b1'], memberships: [] } as never,
+    });
+    open('/staff/cafe/chats/c1');
+    expect(screen.getByLabelText('Loading chats')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back' }).closest('header')).not.toHaveClass('sr-only');
   });
 });
