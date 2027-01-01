@@ -91,7 +91,7 @@ export default function WhatsAppInbox({
         <EmptyState
           icon={MessageCircle}
           tone="neutral"
-          title={t('No one is waiting')}
+          title={t('No chats yet')}
           description={t(
             'When a customer taps “Message the café” on WhatsApp, their chat shows here.',
           )}
@@ -116,10 +116,16 @@ export default function WhatsAppInbox({
                   {chat.orderToken && ` · ${t('Order {token}', { token: chat.orderToken })}`}
                 </span>
               </span>
-              {windowClosed(chat, now) && (
+              {chat.mode === 'BOT' ? (
                 <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-caption text-muted">
-                  {t('Closed')}
+                  {t('With the bot')}
                 </span>
+              ) : (
+                windowClosed(chat, now) && (
+                  <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-caption text-muted">
+                    {t('Closed')}
+                  </span>
+                )
               )}
             </button>
           </li>
@@ -270,9 +276,14 @@ function Thread({
                 key={m.id}
                 className={cn(
                   'max-w-[85%] whitespace-pre-wrap break-words rounded-card px-3 py-2 text-body',
-                  m.direction === 'IN' ? 'bg-surface-2' : 'ml-auto bg-brand-50',
+                  m.direction === 'IN'
+                    ? 'bg-surface-2'
+                    : m.fromBot
+                      ? 'ml-auto bg-surface-2 text-muted'
+                      : 'ml-auto bg-brand-50',
                 )}
               >
+                {m.fromBot && <span className="block text-caption font-semibold">{t('Bot')}</span>}
                 {m.body}
                 <TimeText iso={m.createdAt} className="mt-1 block text-caption text-muted" />
                 {m.pending && (
@@ -286,7 +297,9 @@ function Thread({
       <form onSubmit={send} className="mt-4 space-y-2" noValidate>
         {gone ? (
           <p role="status" className="text-caption font-semibold text-gold-700">
-            {t('This chat went back to the bot.')}
+            {inbox && !current.handedOverAt
+              ? t('The customer is with the bot. You can reply once they tap Message the café.')
+              : t('This chat went back to the bot.')}
           </p>
         ) : (
           closed && (

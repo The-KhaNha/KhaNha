@@ -57,7 +57,7 @@ export interface StoreWhatsApp {
 }
 
 /** POST /api/me/whatsapp/link-code: the link that opens the café's chat with the code typed in. */
-/** GET /api/stores/:storeId/chats: a chat handed to the café's staff (P7-B.3b). Never the customer's number. */
+/** GET /api/stores/:storeId/chats: one of the café's chats, any mode since P16 (P7-B.3b). Never the customer's number. */
 export interface WhatsAppChat {
   id: string;
   /** The name WhatsApp shows for the customer; null when Meta sent none. */
@@ -70,7 +70,21 @@ export interface WhatsAppChat {
   handedOverAt: string | null;
   /** After this, WhatsApp will not deliver a reply (24 hours after the customer last wrote). */
   windowClosesAt: string;
+  /** The chat's newest message, for the list's preview; null for a chat with none kept (P16). */
+  lastMessage: WhatsAppChatPreview | null;
 }
+
+/** The newest message of a chat, as the chat list shows it (P16). */
+export interface WhatsAppChatPreview {
+  body: string;
+  at: string;
+  direction: 'IN' | 'OUT';
+  fromBot: boolean;
+  kind: WhatsAppMessageKind;
+}
+
+/** `tap`: a choice the customer tapped (its label); `other`: a kind shown as a label (a photo, a voice note). */
+export type WhatsAppMessageKind = 'text' | 'tap' | 'other';
 
 /** One message of a chat in the inbox: the customer's (IN) or the café's (OUT). */
 export interface WhatsAppChatMessage {
@@ -80,6 +94,9 @@ export interface WhatsAppChatMessage {
   createdAt: string;
   /** A staff reply whose send has no answer from Meta yet (running, or timed out): it may not have reached them. */
   pending: boolean;
+  /** The bot's reply (OUT), kept since P16 so the café reads the whole chat. */
+  fromBot: boolean;
+  kind: WhatsAppMessageKind;
 }
 
 export interface WhatsAppLink {

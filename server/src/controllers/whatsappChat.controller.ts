@@ -1,20 +1,31 @@
 import type { RequestHandler, Response } from 'express';
 import { currentStore, currentUser } from '../middleware/auth';
-import type { ChatReleaseInput, ChatReplyInput } from '../schemas/whatsapp.schema';
+import type {
+  ChatListQuery,
+  ChatReleaseInput,
+  ChatReplyInput,
+  ChatThreadQuery,
+} from '../schemas/whatsapp.schema';
 import * as chatService from '../services/whatsappChat.service';
-import type { BodyHandler } from '../types/http';
+import type { BodyHandler, QueryHandler } from '../types/http';
 
 // A customer's own words: never cached by the browser, never logged (only ids and counts are).
 const answer = (res: Response, body: object) => res.set('Cache-Control', 'no-store').json(body);
 type ChatParams = { storeId: string; chatId: string };
 
 /** GET /api/stores/:storeId/chats, after requireStore('chat.reply'). */
-export const listChats: RequestHandler = async (req, res) =>
-  answer(res, await chatService.listChats(currentStore(req).id));
+export const listChats: QueryHandler<ChatListQuery> = async (req, res) =>
+  answer(res, await chatService.listChats(currentStore(req).id, req.query.before));
 
 /** GET /api/stores/:storeId/chats/:chatId/messages. */
-export const chatThread: RequestHandler<ChatParams> = async (req, res) =>
-  answer(res, await chatService.chatThread(currentStore(req).id, req.params.chatId));
+export const chatThread: RequestHandler<ChatParams, unknown, unknown, ChatThreadQuery> = async (
+  req,
+  res,
+) =>
+  answer(
+    res,
+    await chatService.chatThread(currentStore(req).id, req.params.chatId, req.query.before),
+  );
 
 /** POST /api/stores/:storeId/chats/:chatId/messages: sent from the café's number. */
 export const replyToChat: BodyHandler<ChatReplyInput, ChatParams> = async (req, res) => {

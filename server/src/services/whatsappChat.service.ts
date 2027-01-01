@@ -14,8 +14,17 @@ import {
   type CartLine,
 } from '../domain/whatsappBot';
 import { whatsAppSender } from '../integrations/whatsapp';
-import type { WhatsAppSender } from '../integrations/whatsapp/port';
-import type { WhatsAppChatDto, WhatsAppChatMessageDto } from '../types/api';
+import {
+  INBOUND_TEXT_MAX,
+  truncateCodePoints,
+  type WhatsAppSender,
+} from '../integrations/whatsapp/port';
+import type {
+  WhatsAppChatDto,
+  WhatsAppChatMessageDto,
+  WhatsAppChatPreviewDto,
+  WhatsAppMessageKind,
+} from '../types/api';
 import type { AuthUser, RequestContext } from '../types/auth';
 import type { Json, Tables } from '../types/database';
 import { env } from '../utils/env';
@@ -51,7 +60,7 @@ import { getStoreById } from './store.service';
 /** Meta's customer service window: the café may write freely this long after the customer last did. */
 export const CHAT_WINDOW_HOURS = 24;
 const CHAT_WINDOW_MS = CHAT_WINDOW_HOURS * 60 * 60 * 1000;
-/** Most chats one inbox list returns, and most messages one thread does (the newest). Platform constants. */
+/** Most chats one page of the list returns, and most messages one page of a thread does (the newest). Platform constants. */
 const CHATS_MAX = 100;
 const MESSAGES_MAX = 200;
 
@@ -68,6 +77,8 @@ export interface InboundRow {
   received_at: string;
   /** When the customer sent it (Meta's time); null for a message recorded before it was kept. */
   sent_at: string | null;
+  /** A tapped choice's label (Meta's `title`); null for anything else, or a tap recorded before it was kept. */
+  title: string | null;
 }
 
 /** When the customer wrote: Meta's time, so a delivery Meta made late does not open the café's window. */
@@ -184,6 +195,7 @@ export async function chatTurn(
         p_version: chatRow.version,
         p_changes: changes(chatRow, turn) as Json,
         p_inbox: inbox,
+        p_transcript: transcript(row, inbox, replies) as unknown as Json,
         ...(handoffToken &&
           turn.effects.some((e) => e.type === 'handoff') && {
             p_handoff: {
@@ -316,6 +328,67 @@ function changes(chatRow: ChatRow, turn: BotTurn): Partial<ChatRow> {
   return update;
 }
 
+/** How the history labels a message kind it does not show (P16: photos are PR 06). */
+const KIND_LABELS: Record<string, string> = {
+  image: 'Photo',
+  sticker: 'Sticker',
+  audio: 'Voice message',
+  video: 'Video',
+  document: 'Document',
+  location: 'Location',
+  contacts: 'Contact card',
+};
+
+/** One message of a turn for the chat page's history (apply_chat_turn `p_transcript`). */
+interface TranscriptLine {
+  direction: 'IN' | 'OUT';
+  body: string;
+  kind: 'text' | 'tap' | 'other';
+  fromBot: boolean;
+}
+
+/** The text a bot reply shows: its own, an interactive message's body, a contact card's name. */
+const replyText = (reply: BotReply): string => {
+  if (reply.kind === 'text') return reply.text;
+  if (reply.kind === 'contact') return `Contact: ${reply.name}`;
+  const body = (reply.interactive as { body?: { text?: unknown } }).body?.text;
+  return typeof body === 'string' && body.trim() ? body : 'Choices';
+};
+
+/**
+ * What a turn adds to the chat's history besides the inbox's own messages (P16, D10): the customer's message unless the
+ * inbox already took it, then the bot's replies. A tap reads as the label the customer saw.
+ */
+function transcript(row: InboundRow, inbox: string[], replies: BotReply[]): TranscriptLine[] {
+  const lines: TranscriptLine[] = [];
+  if (inbox.length === 0) {
+    if (row.type === 'text' && row.body)
+      lines.push({ direction: 'IN', body: row.body, kind: 'text', fromBot: false });
+    else if (row.type === 'interactive')
+      lines.push({
+        direction: 'IN',
+        body: row.title ?? 'Chose an option',
+        kind: 'tap',
+        fromBot: false,
+      });
+    else
+      lines.push({
+        direction: 'IN',
+        body: KIND_LABELS[row.type] ?? 'Message',
+        kind: 'other',
+        fromBot: false,
+      });
+  }
+  for (const reply of replies)
+    lines.push({
+      direction: 'OUT',
+      body: truncateCodePoints(replyText(reply), INBOUND_TEXT_MAX),
+      kind: 'text',
+      fromBot: true,
+    });
+  return lines;
+}
+
 /**
  * What a turn keeps before it commits: the complaint it opens (once per order for this message, also across a STALE
  * retry) and the messages it hands to the inbox; and the replies to send once it has committed. A job's retry after a
@@ -438,7 +511,16 @@ async function sendAll(
 const windowClosesAt = (chat: Pick<ChatRow, 'last_inbound_at'>) =>
   new Date(new Date(chat.last_inbound_at).getTime() + CHAT_WINDOW_MS).toISOString();
 
-const toChatDto = (chat: ChatRow, tokens: Map<string, string | null>): WhatsAppChatDto => ({
+type ChatListRow = Pick<
+  ChatRow,
+  'id' | 'customer_name' | 'order_id' | 'mode' | 'last_inbound_at' | 'handed_over_at'
+>;
+
+const toChatDto = (
+  chat: ChatListRow,
+  tokens: Map<string, string | null>,
+  lastMessage: WhatsAppChatPreviewDto | null = null,
+): WhatsAppChatDto => ({
   id: chat.id,
   customerName: chat.customer_name,
   orderId: chat.order_id,
@@ -447,33 +529,57 @@ const toChatDto = (chat: ChatRow, tokens: Map<string, string | null>): WhatsAppC
   lastInboundAt: chat.last_inbound_at,
   handedOverAt: chat.handed_over_at,
   windowClosesAt: windowClosesAt(chat),
+  lastMessage,
 });
 
-const orderTokens = (chats: ChatRow[], storeId: string) =>
+const orderTokens = (chats: ChatListRow[], storeId: string) =>
   pickupTokens(
     storeId,
     chats.flatMap((chat) => (chat.order_id ? [chat.order_id] : [])),
   );
 
 /**
- * Whether the store's inbox is on (its chat is on and the café keeps the inbox), and the chats handed to its staff,
- * the latest message first. Never the customer's number.
+ * Whether the store's inbox is on (its chat is on and the café keeps the inbox), and one page of its chats, every mode
+ * (P16, D8), the customer's latest message first, each with its newest message. `before` is the previous page's
+ * `nextCursor` (`<ISO time>_<id>`); `nextCursor` is null on the last page. Never the customer's number.
  */
 export async function listChats(
   storeId: string,
-): Promise<{ inbox: boolean; chats: WhatsAppChatDto[] }> {
+  before?: string,
+): Promise<{ inbox: boolean; chats: WhatsAppChatDto[]; nextCursor: string | null }> {
   const store = await chatStore(storeId);
-  if (!store?.whatsapp_inbox_enabled) return { inbox: false, chats: [] };
+  if (!store?.whatsapp_inbox_enabled) return { inbox: false, chats: [], nextCursor: null };
+  const cut = before?.lastIndexOf('_') ?? -1;
   const { data } = await supabaseAdmin
-    .from('whatsapp_chats')
-    .select()
-    .eq('store_id', storeId)
-    .eq('mode', 'STAFF')
-    .order('last_inbound_at', { ascending: false })
-    .limit(CHATS_MAX)
+    .rpc('list_store_chats', {
+      p_store_id: storeId,
+      ...(before &&
+        cut > 0 && { p_before_at: before.slice(0, cut), p_before_id: before.slice(cut + 1) }),
+      p_limit: CHATS_MAX,
+    })
     .throwOnError();
   const tokens = await orderTokens(data, storeId);
-  return { inbox: true, chats: data.map((chat) => toChatDto(chat, tokens)) };
+  const chats = data.map((row) =>
+    toChatDto(
+      row,
+      tokens,
+      row.last_body && row.last_at
+        ? {
+            body: row.last_body,
+            at: row.last_at,
+            direction: row.last_direction as WhatsAppChatPreviewDto['direction'],
+            fromBot: row.last_from_bot ?? false,
+            kind: (row.last_kind ?? 'text') as WhatsAppMessageKind,
+          }
+        : null,
+    ),
+  );
+  const last = data.at(-1);
+  return {
+    inbox: true,
+    chats,
+    nextCursor: data.length === CHATS_MAX && last ? `${last.last_inbound_at}_${last.id}` : null,
+  };
 }
 
 /** One of the store's chats; another store's (or none) is 404. */
@@ -496,10 +602,15 @@ const toMessageDto = (row: Tables<'whatsapp_messages'>): WhatsAppChatMessageDto 
   body: row.body,
   createdAt: row.created_at,
   pending: row.pending,
+  fromBot: row.from_bot,
+  kind: row.kind as WhatsAppMessageKind,
 });
 
-/** A chat with its newest messages, oldest first. */
-export async function chatThread(storeId: string, chatId: string) {
+/**
+ * A chat with its newest messages, oldest first, whatever its mode (P16: the café reads a chat it cannot answer).
+ * `before` pages back: the messages older than that time.
+ */
+export async function chatThread(storeId: string, chatId: string, before?: string) {
   const chat = await storeChat(storeId, chatId);
   const inbox = await liveInbox(storeId);
   // A switched-off inbox (or chat) is read by no one, even by a member who kept the chat's link.
@@ -509,6 +620,7 @@ export async function chatThread(storeId: string, chatId: string) {
       .from('whatsapp_messages')
       .select()
       .eq('chat_id', chat.id)
+      .lt('created_at', before ?? 'infinity')
       .order('created_at', { ascending: false })
       .limit(MESSAGES_MAX)
       .throwOnError(),

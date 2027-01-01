@@ -3245,6 +3245,7 @@ export type Database = {
           sender_phone: string | null;
           sent_at: string | null;
           store_id: string | null;
+          title: string | null;
           type: string;
           wa_id: string;
         };
@@ -3260,6 +3261,7 @@ export type Database = {
           sender_phone?: string | null;
           sent_at?: string | null;
           store_id?: string | null;
+          title?: string | null;
           type: string;
           wa_id: string;
         };
@@ -3274,6 +3276,7 @@ export type Database = {
           sender_phone?: string | null;
           sent_at?: string | null;
           store_id?: string | null;
+          title?: string | null;
           type?: string;
           wa_id?: string;
         };
@@ -3327,7 +3330,9 @@ export type Database = {
           client_key: string | null;
           created_at: string;
           direction: string;
+          from_bot: boolean;
           id: string;
+          kind: string;
           pending: boolean;
           sent_by: string | null;
           store_id: string;
@@ -3339,7 +3344,9 @@ export type Database = {
           client_key?: string | null;
           created_at?: string;
           direction: string;
+          from_bot?: boolean;
           id?: string;
+          kind?: string;
           pending?: boolean;
           sent_by?: string | null;
           store_id: string;
@@ -3350,7 +3357,9 @@ export type Database = {
           client_key?: string | null;
           created_at?: string;
           direction?: string;
+          from_bot?: boolean;
           id?: string;
+          kind?: string;
           pending?: boolean;
           sent_by?: string | null;
           store_id?: string;
@@ -3652,6 +3661,7 @@ export type Database = {
           p_event_id: string;
           p_handoff?: Json;
           p_inbox?: string[];
+          p_transcript?: Json;
           p_version: number;
         };
         Returns: string;
@@ -3987,6 +3997,27 @@ export type Database = {
         Args: { p_now?: string; p_order_id: string; p_request_id?: string; p_user_id: string };
         Returns: string;
       };
+      list_store_chats: {
+        Args: {
+          p_before_at?: string;
+          p_before_id?: string;
+          p_limit?: number;
+          p_store_id: string;
+        };
+        Returns: {
+          customer_name: string;
+          handed_over_at: string;
+          id: string;
+          last_at: string;
+          last_body: string;
+          last_direction: string;
+          last_from_bot: boolean;
+          last_inbound_at: string;
+          last_kind: string;
+          mode: string;
+          order_id: string;
+        }[];
+      };
       lock_store_menu: { Args: { p_store_id: string }; Returns: undefined };
       mark_analytics_dirty: {
         Args: { p_from: string; p_store_id: string; p_to?: string };
@@ -4240,6 +4271,7 @@ export type Database = {
           p_sender_name?: string;
           p_sender_phone: string;
           p_sent_at?: string;
+          p_title?: string;
           p_type: string;
           p_wa_id: string;
         };
