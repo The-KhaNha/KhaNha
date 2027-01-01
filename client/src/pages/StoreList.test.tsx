@@ -39,11 +39,16 @@ const flags = vi.hoisted(() => ({ discovery: true }));
 vi.mock('../features/config/useConfig', () => ({
   useConfig: () => ({
     features: { discovery: flags.discovery },
-    discovery: { tags: [{ id: 'thali', label: 'Thali' }] },
+    discovery: {
+      tags: [{ id: 'thali', label: 'Thali' }],
+      radiusKm: 5,
+      rankWeights: { distance: 50, rating: 30, popularity: 20 },
+    },
   }),
 }));
 const { StoreListPage } = await import('./StoreList');
 const { useAuthStore } = await import('../features/auth/authStore');
+const { usePositionStore } = await import('../features/stores/positionStore');
 
 function Where() {
   return <p>sign in {useLocation().search}</p>;
@@ -294,5 +299,135 @@ describe('StoreListPage: My restaurants', () => {
     expect(mine()).toBeNull();
     expect(screen.queryByLabelText('Loading My restaurants')).toBeNull();
     expect(screen.queryByRole('button', { name: /My restaurants/ })).toBeNull();
+  });
+});
+
+describe('StoreListPage: Near you', () => {
+  const HERE = { latitude: 12.97, longitude: 77.59 };
+  // About 111 m per 0.001 degree of latitude.
+  const at = (id: string, name: string, north: number | null, popularity: 0 | 3 = 0) => ({
+    ...summary(id, name, 'North'),
+    location: north === null ? null : { lat: HERE.latitude + north, lng: HERE.longitude },
+    popularity,
+  });
+  type Answer = (ok: PositionCallback, fail: PositionErrorCallback) => void;
+  let answer: Answer;
+  const geo = {
+    getCurrentPosition: vi.fn((ok: PositionCallback, fail: PositionErrorCallback) =>
+      answer(ok, fail),
+    ),
+  };
+  const failWith =
+    (code: 1 | 2 | 3): Answer =>
+    (_ok, fail) =>
+      fail?.({
+        code,
+        PERMISSION_DENIED: 1,
+        POSITION_UNAVAILABLE: 2,
+        TIMEOUT: 3,
+        message: '',
+      } as GeolocationPositionError);
+
+  beforeEach(() => {
+    state.stores = [
+      at('a', 'Far Cafe', 0.03),
+      at('b', 'Near Cafe', 0.004, 3),
+      at('c', 'No Pin', null),
+      at('d', 'Away', 1),
+    ];
+    state.updatedAt = 1;
+    state.error = null;
+    flags.discovery = true;
+    useAuthStore.setState({ user: null, token: null });
+    usePositionStore.setState({ position: null });
+    answer = (ok) => ok({ coords: HERE } as GeolocationPosition);
+    geo.getCurrentPosition.mockClear();
+    Object.defineProperty(navigator, 'geolocation', { value: geo, configurable: true });
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('asks nothing until the tap, then ranks the cafés in reach with how far, and stores nothing', async () => {
+    renderHome();
+    expect(geo.getCurrentPosition).not.toHaveBeenCalled();
+    expect(screen.getByText('See what’s near you.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Use my location' }));
+    const section = await screen.findByRole('heading', { name: 'Near you' });
+    const list = section.parentElement!;
+    expect([...list.querySelectorAll('h3')].map((h) => h.textContent)).toEqual([
+      'Near Cafe',
+      'Far Cafe',
+    ]);
+    expect(screen.getByText('Popular near you · 400 m away')).toBeInTheDocument();
+    expect(screen.getByText('3.3 km away')).toBeInTheDocument();
+    // The rest keep their areas: no store twice.
+    expect(screen.getAllByText('No Pin')).toHaveLength(1);
+    expect(screen.getAllByText('Near Cafe')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Use my location' })).not.toBeInTheDocument();
+    const saved = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
+    expect(saved).not.toMatch(/12\.97|77\.59/);
+  });
+
+  it('keeps the position for the visit: back on the page, Near you shows without asking again', async () => {
+    usePositionStore.setState({ position: { lat: HERE.latitude, lng: HERE.longitude } });
+    renderHome();
+    expect(screen.getByRole('heading', { name: 'Near you' })).toBeInTheDocument();
+    expect(geo.getCurrentPosition).not.toHaveBeenCalled();
+  });
+
+  it('explains a denial and never asks again by itself', async () => {
+    answer = failWith(1);
+    renderHome();
+    fireEvent.click(screen.getByRole('button', { name: 'Use my location' }));
+    expect(
+      await screen.findByText(/allow location for this site in your browser’s settings/),
+    ).toBeInTheDocument();
+    expect(geo.getCurrentPosition).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Near you' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'North' })).toBeInTheDocument();
+  });
+
+  it.each([2, 3] as const)(
+    'says it could not find you (error %i) and offers Try again',
+    async (code) => {
+      answer = failWith(code);
+      renderHome();
+      fireEvent.click(screen.getByRole('button', { name: 'Use my location' }));
+      expect(await screen.findByText('We couldn’t find where you are.')).toBeInTheDocument();
+      answer = (ok) => ok({ coords: HERE } as GeolocationPosition);
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByRole('heading', { name: 'Near you' })).toBeInTheDocument();
+    },
+  );
+
+  it('shows the busy row while asking', () => {
+    answer = () => {};
+    renderHome();
+    fireEvent.click(screen.getByRole('button', { name: 'Use my location' }));
+    expect(screen.getByRole('button', { name: /Use my location/ })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+  });
+
+  it('says so when no café with a location is in reach', async () => {
+    state.stores = [at('d', 'Away', 1), at('c', 'No Pin', null)];
+    renderHome();
+    fireEvent.click(screen.getByRole('button', { name: 'Use my location' }));
+    expect(
+      await screen.findByText('No restaurants with a location within 5 km of you.'),
+    ).toBeInTheDocument();
+  });
+
+  it('has no row with discovery off, or when no café has a location', () => {
+    flags.discovery = false;
+    const { unmount } = renderHome();
+    expect(screen.queryByRole('button', { name: 'Use my location' })).not.toBeInTheDocument();
+    unmount();
+    flags.discovery = true;
+    state.stores = [at('c', 'No Pin', null), at('e', 'Also none', null)];
+    renderHome();
+    expect(screen.queryByRole('button', { name: 'Use my location' })).not.toBeInTheDocument();
   });
 });

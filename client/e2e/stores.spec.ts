@@ -82,3 +82,62 @@ test('a heart keeps a store in My restaurants, first on the home page after a re
   await expect(page.getByRole('heading', { name: 'My restaurants' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 3 })).toHaveText(['Canteen', 'Bistro']);
 });
+
+// P12.2's promise (ADR-014): the device ranks the public list itself; the position is in no request and no storage.
+test('Use my location ranks nearby cafés on the device, and the position goes nowhere', async ({
+  page,
+  context,
+}) => {
+  // Chosen so no café's published coordinates share its first two decimals: the check below looks for these digits.
+  const here = { latitude: 12.96995, longitude: 77.59995 };
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation(here);
+  // Cafés north of here, about 111 m per 0.001 degree; published to four decimals, as the API does.
+  const at = (id: string, name: string, north: number, area: string) => ({
+    ...summary({ ...store, id, slug: id, name, area }),
+    location: { lat: +(here.latitude + north).toFixed(4), lng: +here.longitude.toFixed(4) },
+  });
+  const stores = [at('far', 'Far Cafe', 0.03, 'North'), at('near', 'Near Cafe', 0.004, 'South')];
+  await page.route('**/api/config', (route) =>
+    route.fulfill({ json: { ...config, features: { ...config.features, discovery: true } } }),
+  );
+  await page.route('**/api/stores', (route) => route.fulfill({ json: { stores } }));
+  const sent: string[] = [];
+  page.on('request', (r) =>
+    sent.push(`${r.url()} ${JSON.stringify(r.headers())} ${r.postData() ?? ''}`),
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Use my location' }).click();
+  const near = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Near you' }) });
+  await expect(near.getByRole('heading', { level: 3 })).toHaveText(['Near Cafe', 'Far Cafe']);
+  await expect(page.getByText(/^\d00 m away$/)).toBeVisible();
+  // Any precision of two decimals or more, of either number.
+  const leak = /12\.96|77\.59/;
+  expect(sent.filter((line) => leak.test(line))).toEqual([]);
+  const saved = await page.evaluate(
+    () => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }),
+  );
+  expect(saved).not.toMatch(leak);
+});
+
+test('a denied location leaves the list by area', async ({ page, context }) => {
+  await context.clearPermissions();
+  const stores = [
+    {
+      ...summary({ ...store, id: 'a', slug: 'a', name: 'Pinned Cafe', area: 'North' }),
+      location: { lat: 12.97, lng: 77.59 },
+    },
+    summary({ ...store, id: 'b', slug: 'b', name: 'Other Cafe', area: 'South' }),
+  ];
+  await page.route('**/api/config', (route) =>
+    route.fulfill({ json: { ...config, features: { ...config.features, discovery: true } } }),
+  );
+  await page.route('**/api/stores', (route) => route.fulfill({ json: { stores } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Use my location' }).click();
+  await expect(page.getByText(/allow location for this site/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'North' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Near you' })).toHaveCount(0);
+});

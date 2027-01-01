@@ -30,6 +30,7 @@ and later phases link to the ADRs they depend on.
 | [011] | Supabase Free and GitHub Free                                      | Accepted, amended   | all (constraints)            |
 | [012] | The staff section in Hindi                                         | Accepted            | staff board, Manage          |
 | [013] | WhatsApp on Meta's Cloud API, a number per café                    | Proposed            | P7-B.3                       |
+| [014] | Discovery ranked on the device; a location never leaves it         | Accepted            | P12                          |
 
 [p0.3]: ../../plans/ROADMAP.md#p03-semantic-versioning-with-change-intents
 [p0.6]: ../../plans/ROADMAP.md#p06-docker-images-and-local-compose
@@ -63,3 +64,4 @@ and later phases link to the ADRs they depend on.
 [011]: 011-free-tiers.md
 [012]: 012-staff-section-in-hindi.md
 [013]: 013-whatsapp-cloud-api.md
+[014]: 014-discovery-ranked-on-the-device.md

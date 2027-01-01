@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { Fragment, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { SearchX, Store as StoreIcon, X } from 'lucide-react';
 import { Button } from '../components/Button';
@@ -15,10 +15,18 @@ import { STORE_SEARCH_DRAFT_KEY } from '../features/auth/authStore';
 import { useConfig } from '../features/config/useConfig';
 import { readFavouriteCount, rememberFavouriteCount } from '../features/stores/favouriteMemory';
 import { HomeHero } from '../features/stores/HomeHero';
-import { homeSections, searchStores } from '../features/stores/storeRules';
+import { NearYouRow } from '../features/stores/NearYouRow';
+import { usePositionStore } from '../features/stores/positionStore';
+import {
+  homeSections,
+  reasonLine,
+  searchStores,
+  type RankedStore,
+} from '../features/stores/storeRules';
 import { useFavouriteStores } from '../features/stores/useFavouriteStores';
 import { useStores } from '../features/stores/useStores';
 import { useSessionDraft } from '../lib/sessionDraft';
+import type { StoreSummary } from '../types/api';
 
 /** Presentation constant: fewer stores than this are all in view, so there is nothing to search. */
 const SEARCH_FROM_STORES = 6;
@@ -45,7 +53,20 @@ export function StoreListPage() {
     searchable && query.trim() ? searchStores(stores ?? [], query, tagLabels) : undefined;
   const favourites = useFavouriteStores();
   const [showAll, setShowAll] = useState(false);
-  const sections = homeSections(stores ?? [], favourites.storeIds);
+  const position = usePositionStore((s) => s.position);
+  // Ranked here, on the device, from the public list: the position never leaves it (ADR-014).
+  const near =
+    features.discovery && position
+      ? { position, radiusKm: discovery.radiusKm, weights: discovery.rankWeights }
+      : undefined;
+  const sections = homeSections(stores ?? [], favourites.storeIds, near);
+  const nearRow = !!features.discovery && !matches && (stores ?? []).some((s) => s.location) && (
+    <NearYouRow
+      radiusKm={discovery.radiusKm}
+      empty={!sections.some((section) => section.kind === 'near')}
+    />
+  );
+  const leading = sections.some((section) => section.kind !== 'area');
   const mineCount = sections[0]?.kind === 'mine' ? sections[0].stores.length : 0;
   // The space My restaurants will take, from what the last visit drew, so the list below does not jump.
   const holding = favourites.isLoading ? readFavouriteCount() : 0;
@@ -176,45 +197,57 @@ export function StoreListPage() {
                 </ul>
               )}
               {!matches && held}
+              {!matches && sections[0]?.kind !== 'mine' && nearRow}
               {(matches ? [] : sections).map((section, g) => {
                 const mine = section.kind === 'mine';
-                // Stores without an area need a heading only when they would read as part of My restaurants.
+                // Stores without an area need a heading only when they would read as part of a section above.
                 const title =
                   section.kind === 'mine'
                     ? 'My restaurants'
-                    : (section.area ?? (mineCount > 0 && g === 1 ? 'More restaurants' : null));
+                    : section.kind === 'near'
+                      ? 'Near you'
+                      : (section.area ?? (leading ? 'More restaurants' : null));
+                const shown: (StoreSummary | RankedStore)[] = section.stores.slice(
+                  0,
+                  mine && !showAll ? MINE_SHOWN : undefined,
+                );
                 return (
-                  <section
-                    key={section.kind === 'mine' ? 'mine' : `area:${JSON.stringify(section.area)}`}
-                    className={g > 0 ? 'mt-6' : undefined}
+                  <Fragment
+                    key={
+                      section.kind === 'area'
+                        ? `area:${JSON.stringify(section.area)}`
+                        : section.kind
+                    }
                   >
-                    {title && <h2 className="eyebrow mb-3 text-muted">{title}</h2>}
-                    <ul className="space-y-3">
-                      {section.stores
-                        .slice(0, mine && !showAll ? MINE_SHOWN : undefined)
-                        .map((store, i) => (
+                    <section className={g > 0 ? 'mt-6' : undefined}>
+                      {title && <h2 className="eyebrow mb-3 text-muted">{title}</h2>}
+                      <ul className="space-y-3">
+                        {shown.map((store, i) => (
                           <li key={store.id}>
                             <StoreCard
                               variant="compact"
                               store={store}
                               tags={labelsOf(store.tags)}
+                              reason={'distanceKm' in store ? reasonLine(store) : undefined}
                               priority={g === 0 && i === 0}
                               action={heart(store)}
                             />
                           </li>
                         ))}
-                    </ul>
-                    {mine && !showAll && section.stores.length > MINE_SHOWN && (
-                      <Button
-                        variant="secondary"
-                        fullWidth
-                        className="mt-3"
-                        onClick={() => setShowAll(true)}
-                      >
-                        Show all ({section.stores.length})
-                      </Button>
-                    )}
-                  </section>
+                      </ul>
+                      {mine && !showAll && section.stores.length > MINE_SHOWN && (
+                        <Button
+                          variant="secondary"
+                          fullWidth
+                          className="mt-3"
+                          onClick={() => setShowAll(true)}
+                        >
+                          Show all ({section.stores.length})
+                        </Button>
+                      )}
+                    </section>
+                    {mine && <div className="mt-6">{nearRow}</div>}
+                  </Fragment>
                 );
               })}
             </>

@@ -25,6 +25,8 @@ type StoreCardProps = { className?: string; action?: ReactNode } & (
       to?: string;
       tags?: string[];
       highlight?: { name: Range[]; area: Range[] };
+      /** Why the card is where it is ("400 m away", Near you). */
+      reason?: string;
     }
 );
 
@@ -73,7 +75,7 @@ export function StoreCard(props: StoreCardProps) {
   const photo = src === broken ? null : src;
   if (props.variant === 'compact') {
     const { store, priority = false, className, to = `/s/${store.slug}`, action } = props;
-    const { tags = [], highlight } = props;
+    const { tags = [], highlight, reason } = props;
     return (
       <div
         className={cn(
@@ -110,6 +112,7 @@ export function StoreCard(props: StoreCardProps) {
             {tags.length > 0 && (
               <p className="mt-0.5 truncate text-caption text-muted">{tags.join(' · ')}</p>
             )}
+            {reason && <p className="mt-0.5 truncate text-caption font-semibold">{reason}</p>}
             <Rating rating={store.rating} className="mt-0.5" />
             <OpenPill
               state={store.openState}
