@@ -301,7 +301,12 @@ export function MenuPage() {
       </FoodPhotoGate>
 
       {/* Below the menu: the cover above is the page's largest paint, and ordering comes first. */}
-      <WhatsAppAsk storeId={store.id} number={store.whatsapp?.number ?? null} className="mt-8" />
+      <WhatsAppAsk
+        storeId={store.id}
+        number={store.whatsapp?.number ?? null}
+        shared={store.whatsapp?.shared}
+        className="mt-8"
+      />
 
       <ItemDetailSheet item={selected} onClose={closeSheet} groups={menu.modifierGroups} />
     </AddToCartProvider>

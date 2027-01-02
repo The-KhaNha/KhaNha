@@ -206,6 +206,15 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 8;
 const LINK_COMMAND = new RegExp(`^LINK\\s+([${CODE_ALPHABET}]{${CODE_LENGTH}})$`, 'i');
 
+/**
+ * The events that are ever handled, as a PostgREST filter: any with a store; on the shared number, also one with no café
+ * yet (the picker handles it, P16). One to a number no store holds is recorded only.
+ */
+const handledEvents = () => {
+  const shared = platformNumber().id;
+  return `store_id.not.is.null${shared ? `,phone_number_id.eq.${shared}` : ''}`;
+};
+
 const isStop = (row: { type: string; body: string | null }) =>
   row.type === 'text' && /^stop$/i.test((row.body ?? '').trim());
 
@@ -217,7 +226,7 @@ async function linkWaiting(row: { wa_id: string; received_at: string }) {
     .eq('wa_id', row.wa_id)
     .eq('type', 'text')
     .is('handled_at', null)
-    .not('store_id', 'is', null)
+    .or(handledEvents())
     .lt('received_at', row.received_at)
     .ilike('body', 'link%')
     .throwOnError();
@@ -342,6 +351,9 @@ const REPLY = {
  * transaction as the turn, so a failed turn is retried). Done once: a redelivered job finds the row handled. A
  * command's reply goes after the row is marked, so a retry never repeats an answer; a failed reply is lost.
  */
+/** Most older messages one handles first: a backlog past it waits for its own jobs. */
+const OLDER_MAX = 20;
+
 export async function handleInbound(eventRowId: string, requestId: string | null, log: Logger) {
   const { data: row } = await supabaseAdmin
     .from('whatsapp_events')
@@ -354,28 +366,30 @@ export async function handleInbound(eventRowId: string, requestId: string | null
   if (!row || row.handled_at) return 'skipped';
 
   // Jobs run concurrently, so a STOP can reach here before the LINK sent ahead of it and be lost on a chat not yet
-  // linked. The chat's older unhandled messages go first, oldest first (each call does the same for its own elders).
-  const { data: older } = await supabaseAdmin
-    .from('whatsapp_events')
-    .select('id')
-    .eq('wa_id', row.wa_id)
-    .is('handled_at', null)
-    // A message to a number no store holds is recorded only, never handled (nor a STOP in it obeyed); one on the
-    // shared number with no café yet is handled (the picker), so it goes first too (P16).
-    .or(
-      `store_id.not.is.null${platformNumber().id ? `,phone_number_id.eq.${platformNumber().id}` : ''}`,
-    )
-    .lt('received_at', row.received_at)
-    .order('received_at')
-    .limit(1)
-    .throwOnError();
-  // A message waits for the ones before it (a complaint's text needs its "Report a problem" tap). Only a STOP goes
-  // past an older failure, and never past a LINK still waiting: that LINK says whose updates the STOP turns off.
-  if (older[0])
-    await handleInbound(older[0].id, requestId, log).catch(async (err: unknown) => {
+  // linked, and a message after a café choice would route before it (P16). Every older unhandled message goes first,
+  // oldest first, each tried once here (each call does the same for its own elders).
+  const tried = new Set<string>();
+  for (let i = 0; i < OLDER_MAX; i++) {
+    const { data: older } = await supabaseAdmin
+      .from('whatsapp_events')
+      .select('id')
+      .eq('wa_id', row.wa_id)
+      .is('handled_at', null)
+      .or(handledEvents())
+      .lt('received_at', row.received_at)
+      .order('received_at')
+      .limit(tried.size + 1)
+      .throwOnError();
+    const next = older.find((event) => !tried.has(event.id));
+    if (!next) break;
+    tried.add(next.id);
+    // A message waits for the ones before it (a complaint's text needs its "Report a problem" tap). Only a STOP goes
+    // past an older failure, and never past a LINK still waiting: that LINK says whose updates the STOP turns off.
+    await handleInbound(next.id, requestId, log).catch(async (err: unknown) => {
       if (!isStop(row) || (await linkWaiting(row))) throw err;
-      log.warn({ err, eventRowId: older[0]?.id }, 'Older WhatsApp message failed');
+      log.warn({ err, eventRowId: next.id }, 'Older WhatsApp message failed');
     });
+  }
 
   // The chat's two keys: Meta's business-scoped id when it sent one (else the number), and the number. A chat linked
   // while Meta sent only the number moves to the id the first time it arrives with one.

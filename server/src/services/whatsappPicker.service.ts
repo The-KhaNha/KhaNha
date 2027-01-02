@@ -60,6 +60,12 @@ export async function needsPicker(row: InboundRow): Promise<boolean> {
   if (own) return own !== row.phone_number_id;
   const cafes = await sharedCafes();
   if (!cafes.some((c) => c.id === row.store_id)) return true;
+  // A tap on an earlier picker: a page of it, or another café still on the number.
+  const tap = row.type === 'interactive' ? pickerTap(row.body) : null;
+  if (tap)
+    return (
+      'page' in tap || (tap.storeId !== row.store_id && cafes.some((c) => c.id === tap.storeId))
+    );
   const slug = row.type === 'text' ? slugInMessage(row.body) : null;
   if (!slug) return false;
   const { data: named } = await supabaseAdmin
@@ -101,6 +107,20 @@ export async function pickCafe(
     chosen = cafes.find((c) => c.id === data?.id);
   }
 
+  // With the picker the customer has no café on this number, or is leaving one: no café keeps their chat with its staff
+  // (one thread, one café; D5), also after a "Switch café" whose turn failed once its route was gone.
+  const others = [
+    ...new Set([...cafes.map((c) => c.id), ...(row.store_id ? [row.store_id] : [])]),
+  ].filter((id) => id !== chosen?.id);
+  if (others.length > 0)
+    await supabaseAdmin
+      .from('whatsapp_chats')
+      .update({ mode: 'BOT', state: {}, order_id: null })
+      .in('store_id', others)
+      .eq('wa_id', row.wa_id)
+      .eq('mode', 'STAFF')
+      .throwOnError();
+
   if (chosen) {
     // A job that lost the race to another run of this message writes nothing: a stale choice never overwrites a newer one.
     // ponytail: a read, not a lock; handleInbound's oldest-first order leaves only a redelivered job to race.
@@ -111,15 +131,7 @@ export async function pickCafe(
       .single()
       .throwOnError();
     if (event.handled_at) return 'repeat';
-    // Another café's link while one has the chat: that café's staff lose it to the bot first (one thread, one café; D5).
-    if (row.store_id && row.store_id !== chosen.id)
-      await supabaseAdmin
-        .from('whatsapp_chats')
-        .update({ mode: 'BOT', state: {}, order_id: null })
-        .eq('store_id', row.store_id)
-        .eq('wa_id', row.wa_id)
-        .eq('mode', 'STAFF')
-        .throwOnError();
+
     await supabaseAdmin
       .from('whatsapp_routes')
       .upsert(

@@ -329,7 +329,18 @@ export function ChatThread({
             {notice}
           </p>
         )}
-        <ChatPhotoPicker photo={photo} disabled={busy || notice !== null} />
+        <ChatPhotoPicker
+          photo={{
+            ...photo,
+            // A photo starts a draft as typing does: it belongs to the handover the member is reading.
+            upload: (file: File) => {
+              if (draft === '' && draftHandover.current === undefined)
+                draftHandover.current = current?.handedOverAt;
+              return photo.upload(file);
+            },
+          }}
+          disabled={busy || notice !== null}
+        />
         <Textarea
           label={photo.status === 'idle' ? t('Reply') : t('Caption')}
           rows={2}

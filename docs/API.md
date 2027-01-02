@@ -2349,7 +2349,7 @@ mediaStatus }`. `tap` is the
   from the café's number. With `photoUploadId` (the member's own upload at this store, `PROCESSED`; else 400
   `UPLOAD_INVALID`, `reason: 'state'`, and nothing is reserved; someone else's is 404) the re-encoded photo is converted
   to JPEG, uploaded to Meta and sent as an image with the caption: the message is `kind: 'image'`, `mediaStatus: 'READY'`,
-  `body` the caption or `image`. The `clientKey` and unconfirmed rules are the same. The reply is saved (`pending`) before it is sent and confirmed only by Meta's answer: the
+  `body` the caption or `image`. The `clientKey` and unconfirmed rules are the same, with one difference: the photo goes up to Meta first, and a failed upload (even a timeout) frees the draft, since an upload reaches no one; only a send whose answer was lost keeps it unconfirmed. The reply is saved (`pending`) before it is sent and confirmed only by Meta's answer: the
   same `clientKey` again returns a confirmed reply, and while it is still pending is 409 `REPLY_UNCONFIRMED`; it is
   never sent twice. A timeout keeps it pending; only Meta's definite refusal removes it, so the draft can be sent
   again. `writeLimiter`. 409 `WHATSAPP_NOT_AVAILABLE` when the store answers on no number, the `whatsapp_chat` flag is off

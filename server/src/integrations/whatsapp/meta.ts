@@ -126,7 +126,7 @@ export function metaWhatsAppSender(accessToken: string): WhatsAppSender {
         redirect: 'error',
         signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
-      meta = (await info.json().catch(notJson)) as typeof meta;
+      meta = ((await info.json().catch(notJson)) ?? {}) as typeof meta;
     } catch (err) {
       throw new IntegrationError('whatsapp', 'media', true, { cause: err });
     }
@@ -175,7 +175,7 @@ export function metaWhatsAppSender(accessToken: string): WhatsAppSender {
         redirect: 'error',
         signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
       });
-      body = (await res.json().catch(notJson)) as typeof body;
+      body = ((await res.json().catch(notJson)) ?? {}) as typeof body;
     } catch (err) {
       // Nothing is sent to the customer by an upload: a retry costs only a second upload.
       throw new IntegrationError('whatsapp', 'media', true, { cause: err });

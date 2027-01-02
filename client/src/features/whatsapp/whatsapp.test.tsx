@@ -63,6 +63,14 @@ describe('WhatsAppAsk', () => {
     expect(services.createWhatsAppLink).toHaveBeenCalledWith('s1');
   });
 
+  it("says who will write: the café's number, or KhaNha's for a café on the shared number (P16)", () => {
+    const { unmount } = render(<WhatsAppAsk storeId="s1" number="919876543210" />);
+    expect(screen.getByText(/from this café’s number/)).toBeInTheDocument();
+    unmount();
+    render(<WhatsAppAsk storeId="s1" number="910000000001" shared />);
+    expect(screen.getByText(/from KhaNha’s WhatsApp number/)).toBeInTheDocument();
+  });
+
   it('on an order from the chat, links in one tap and opens nothing', async () => {
     services.linkWhatsAppFromOrder.mockResolvedValue({ linked: true });
     const refreshProfile = vi.fn(async () => true);

@@ -11,7 +11,8 @@ import type { DomainEvent, JobHandler } from './runner';
 export const whatsappHandler: JobHandler<unknown> = {
   queue: 'q_whatsapp',
   concurrency: 4,
-  visibilityTimeoutSec: 30,
+  // A photo's download (whatsapp.media) may take Meta's 10-second answer plus a 30-second file: no second reader meanwhile.
+  visibilityTimeoutSec: 90,
   maxAttempts: 5,
   backoff: { baseSec: 5, maxSec: 900 },
   async handle({ event, attempt }, { log }) {

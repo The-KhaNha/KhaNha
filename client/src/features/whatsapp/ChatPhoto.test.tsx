@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WhatsAppChat, WhatsAppChatMessage } from '../../types/api';
 import { ChatBubble } from './ChatBubble';
@@ -40,6 +40,26 @@ describe('a customer photo in the thread', () => {
     expect(api.fetchChatMedia).toHaveBeenCalledWith('s1', 'c1', 'm1');
     const dialog = await screen.findByRole('dialog', { name: 'Photo' });
     expect(dialog.querySelector('img')).toHaveAttribute('src', 'blob:photo');
+  });
+
+  it('fetches a photo only as it comes near the screen', async () => {
+    let seen: ((entries: { isIntersecting: boolean }[]) => void) | undefined;
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+          seen = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    api.fetchChatMedia.mockResolvedValue(new Blob(['webp'], { type: 'image/webp' }));
+    show(photo());
+    expect(api.fetchChatMedia).not.toHaveBeenCalled();
+    act(() => seen?.([{ isIntersecting: true }]));
+    expect(await screen.findByRole('button', { name: 'Open the photo' })).toBeInTheDocument();
+    expect(api.fetchChatMedia).toHaveBeenCalledTimes(1);
   });
 
   it('waits while the photo is on its way, without asking for it', () => {

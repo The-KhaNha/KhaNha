@@ -293,6 +293,78 @@ describe('the shared KhaNha number', () => {
     }
   });
 
+  it('answers a tap on an earlier picker even with a café chosen', async () => {
+    const from = sender();
+    await toShared(from, { replyId: `STORE:${store.b}` });
+    const paged = await toShared(from, { replyId: 'STORES:0' });
+    expect(rows(paged)).toContain(`STORE:${store.b}`);
+  });
+
+  it('closes a staff chat whose café the customer no longer has (a switch whose turn failed after the route went)', async () => {
+    const from = sender();
+    await toShared(from, { replyId: `STORE:${store.b}` });
+    await toShared(from, { replyId: 'CHAT' });
+    await toShared(from, { text: 'need help' });
+    await supabaseAdmin
+      .from('whatsapp_routes')
+      .delete()
+      .eq('phone_number_id', platform)
+      .eq('wa_id', from)
+      .throwOnError();
+    await toShared(from, { text: 'hello?' });
+    const { data: chat } = await supabaseAdmin
+      .from('whatsapp_chats')
+      .select('mode')
+      .eq('store_id', store.b)
+      .eq('wa_id', from)
+      .single()
+      .throwOnError();
+    expect(chat.mode).toBe('BOT');
+  });
+
+  it('handles every earlier message first: a later one follows a café switch still waiting', async () => {
+    await supabaseAdmin
+      .from('stores')
+      .update({ whatsapp_shared: true, whatsapp_status: 'OFF' })
+      .eq('id', store.a)
+      .throwOnError();
+    app.invalidate();
+    try {
+      const from = sender();
+      await toShared(from, { replyId: `STORE:${store.b}` });
+      for (const text of [`Chat café a (${slug.a})`, 'where is my tea'])
+        await request(server)
+          .post('/api/fake-whatsapp/inbound')
+          .send({ phoneNumberId: platform, from, text })
+          .expect(200);
+      // The newest message's job runs first (the worker's order is not the customer's).
+      const jobs = (await drain()).reverse();
+      for (const job of jobs)
+        await app.whatsappHandler.handle(
+          {
+            msgId: 0,
+            attempt: 1,
+            enqueuedAt: new Date().toISOString(),
+            event: job as DomainEvent<unknown>,
+          },
+          { log, signal: new AbortController().signal },
+        );
+      const { data: messages } = await supabaseAdmin
+        .from('whatsapp_messages')
+        .select('store_id')
+        .eq('body', 'where is my tea')
+        .throwOnError();
+      expect(messages.map((m) => m.store_id)).toEqual([store.a]);
+    } finally {
+      await supabaseAdmin
+        .from('stores')
+        .update({ whatsapp_shared: false, whatsapp_status: 'LIVE' })
+        .eq('id', store.a)
+        .throwOnError();
+      app.invalidate();
+    }
+  });
+
   it("gives a shared café's page the shared number's link, naming the café", async () => {
     const res = await request(server).get(`/api/stores/${slug.b}`).expect(200);
     const whatsapp = (res.body.store ?? res.body).whatsapp as { chatUrl: string; shared: boolean };

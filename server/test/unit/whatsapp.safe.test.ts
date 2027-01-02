@@ -343,6 +343,13 @@ describe('metaWhatsAppSender', () => {
       });
     });
 
+    it('reads a JSON null answer as no answer, retryable by its status', async () => {
+      answers(json(503, null));
+      await expect(metaWhatsAppSender('t').downloadMedia('1', 100)).rejects.toMatchObject({
+        retryable: true,
+      });
+    });
+
     it('retries a metadata answer cut off mid-body, not only an outage', async () => {
       answers(
         () =>

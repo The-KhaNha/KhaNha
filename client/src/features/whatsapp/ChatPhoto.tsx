@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { ErrorState } from '../../components/ErrorState';
 import { IconButton } from '../../components/IconButton';
@@ -28,12 +28,26 @@ export function ChatPhoto({
   const [open, setOpen] = useState(false);
   const sticker = message.kind === 'sticker';
   const name = sticker ? t('Sticker') : t('Photo');
+  // Fetched only as it comes near the screen: a thread holds up to 200 messages, most never scrolled to.
+  const box = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (near || !box.current) return;
+    const seen = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setNear(true);
+      },
+      { rootMargin: '400px' },
+    );
+    seen.observe(box.current);
+    return () => seen.disconnect();
+  }, [near]);
   const { url, isLoading, error, retry } = usePrivatePhoto(
     `chat-media:${message.id}`,
     () => fetchChatMedia(storeId, chatId, message.id),
-    message.mediaStatus === 'READY',
+    message.mediaStatus === 'READY' && near,
   );
-  const box = sticker ? 'h-32 w-32' : 'aspect-4/3 w-60 max-w-full';
+  const size = sticker ? 'h-32 w-32' : 'aspect-4/3 w-60 max-w-full';
 
   if (message.mediaStatus === 'FAILED')
     return <span className="italic text-muted">{t('{kind}: not shown here', { kind: name })}</span>;
@@ -50,18 +64,18 @@ export function ChatPhoto({
     );
   if (message.mediaStatus === 'PENDING' || isLoading || !url)
     return (
-      <div aria-busy aria-label={t('Loading the photo')} className={box}>
+      <div ref={box} aria-busy aria-label={t('Loading the photo')} className={size}>
         <Skeleton className="h-full w-full rounded-control" />
       </div>
     );
-  if (sticker) return <img src={url} alt={name} className={`${box} object-contain`} />;
+  if (sticker) return <img src={url} alt={name} className={`${size} object-contain`} />;
   return (
     <>
       <button
         type="button"
         onClick={() => setOpen(true)}
         aria-label={t('Open the photo')}
-        className={`${box} block rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-bg`}
+        className={`${size} block rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-bg`}
       >
         <img src={url} alt="" className="h-full w-full rounded-control bg-surface-2 object-cover" />
       </button>
