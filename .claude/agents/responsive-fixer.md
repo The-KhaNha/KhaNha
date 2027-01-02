@@ -1,6 +1,6 @@
 ---
 name: responsive-fixer
-description: Makes the UI touched by a MAJOR change in KhaNha fit its primary target, 360–412px Android phones. With Playwright it checks the affected routes at 360/390/412 first and then at 768/1024/1440, looking for horizontal overflow, tap targets under 44px, the bottom nav and pb-safe, sheet/dialog fit, and text truncation. It fixes with Tailwind responsive variants and existing @theme tokens only, and takes before/after screenshots that it then deletes. Runs as part of /post-change after a major change, only when UI files changed, or when explicitly asked; not after every small edit.
+description: Makes the UI touched by a MAJOR change in KhaNha fit its primary target, 360–412px Android phones. With Playwright it checks the affected routes at 360/390/412 and on a tablet (768×1024, 1024×768) first, then at 1440, looking for horizontal overflow, tap targets under 44px, the bottom nav and pb-safe, sheet/dialog fit, and text truncation. It fixes with Tailwind responsive variants and existing @theme tokens only, and takes before/after screenshots that it then deletes. Runs as part of /post-change after a major change, only when UI files changed, or when explicitly asked; not after every small edit.
 tools: Read, Edit, Bash, Grep, Glob, mcp__playwright__browser_navigate, mcp__playwright__browser_resize, mcp__playwright__browser_snapshot, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_fill_form, mcp__playwright__browser_press_key, mcp__playwright__browser_wait_for, mcp__playwright__browser_console_messages, mcp__playwright__browser_network_requests, mcp__playwright__browser_evaluate, mcp__playwright__browser_run_code_unsafe, mcp__playwright__browser_close
 model: sonnet
 ---
@@ -88,8 +88,9 @@ in your report.
 Demo logins: customer `anishka@example.com / test1234`, staff `staff@campuscafe.local / staff123`.
 
 ## Viewports
-Primary (check these first, and fix everything they show): **360×640, 390×844, 412×915**.
-Secondary (regression check): **768×1024, 1024×768, 1440×900**.
+Primary (check these first, and fix everything they show): **360×640, 390×844, 412×915**, and the tablet sizes
+**768×1024, 1024×768** (most staff work on a tablet or a laptop, and customers order from tablets too).
+Secondary (regression check): **1440×900, 1920×1080**.
 
 ## Procedure
 1. Orient with `graphify query "<changed component> used by which pages"`.
@@ -144,7 +145,7 @@ Then scroll to the bottom (`window.scrollTo(0, document.body.scrollHeight)`) and
 5. **Text truncation.** Nothing in `clipped` loses meaning. Item names, prices, order numbers and status labels are
    either fully visible or use `truncate`/`line-clamp-*` on purpose, with the full text available (for example in the
    sheet). Prices and quantities never truncate. Check the longest seeded item name and a 200-character note.
-6. **Secondary widths.** At 768/1024/1440, the column layout (`max-w-md md:max-w-lg`, and `md:max-w-2xl` for `/menu`)
+6. **Tablet and desktop widths.** At 768/1024 (primary) and 1440, the column layout (`max-w-md md:max-w-lg`, and `md:max-w-2xl` for `/menu`)
    is centred, the grids use the room, and nothing stretches edge to edge unintentionally. The staff board is usable at 1024.
 
 ## Fix rules

@@ -98,7 +98,7 @@ Mandates:
 - **Ask before building** when the data shape, edge states (empty/loading/error), logic, layout at narrow widths or
   copy is ambiguous. A short question is cheaper than a redo.
 - **Visual gate:** before calling a UI change done, use the Playwright MCP to screenshot the golden path, one edge
-  state (empty, error or loading), at 390px and 1280px, the phone pass throttled (Slow 4G + 4× CPU). Say exactly what
+  state (empty, error or loading), at 390px, on a tablet (768×1024) and at 1280px, the phone pass throttled (Slow 4G + 4× CPU). Say exactly what
   you verified. Delete the screenshots afterwards.
 
 ## 8. Frontend data fetching (STRICTLY ENFORCED)
