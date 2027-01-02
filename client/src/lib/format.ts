@@ -96,7 +96,11 @@ export function formatAgo(
   if (seconds < 5) return t('Just now');
   if (seconds < 60) return t('{n}s ago', { n: seconds });
   const minutes = Math.round(seconds / 60);
-  return t('{n} min ago', { n: minutes });
+  if (minutes < 60) return t('{n} min ago', { n: minutes });
+  // A pre-order can wait days on the board: hours, then days, never "2880 min ago".
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return t('{n} h ago', { n: hours });
+  return t('{n} d ago', { n: Math.floor(hours / 24) });
 }
 
 /** First letter of a name for avatars. */

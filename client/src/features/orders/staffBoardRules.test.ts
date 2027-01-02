@@ -289,15 +289,24 @@ describe('tileLines', () => {
   });
 
   it('keeps up to TILE_LINES and counts the rest', () => {
-    expect(tileLines(lines(null, null, null))).toMatchObject({ hidden: 0, hiddenHasNote: false });
+    expect(tileLines(lines(null, null, null))).toMatchObject({ hidden: 0, hiddenHasExtras: false });
     const five = tileLines(lines(null, null, null, null, null));
     expect(five.shown.map((i) => i.id)).toEqual(['l0', 'l1', 'l2']);
     expect(five.hidden).toBe(2);
   });
 
   it('signals a note only when it is on a hidden line', () => {
-    expect(tileLines(lines('x', null, null, null)).hiddenHasNote).toBe(false);
-    expect(tileLines(lines(null, null, null, 'x')).hiddenHasNote).toBe(true);
+    expect(tileLines(lines('x', null, null, null)).hiddenHasExtras).toBe(false);
+    expect(tileLines(lines(null, null, null, 'x')).hiddenHasExtras).toBe(true);
+  });
+
+  it('signals a hidden line made a way of its own (an option such as "no onion"), not only a note', () => {
+    const order: Pick<Order, 'items'> = lines(null, null, null, null);
+    order.items[3] = {
+      ...order.items[3]!,
+      modifiers: [{ optionId: 'o1', groupName: 'Onion', optionName: 'No onion', priceDelta: 0 }],
+    };
+    expect(tileLines(order).hiddenHasExtras).toBe(true);
   });
 });
 

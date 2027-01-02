@@ -70,6 +70,8 @@ const hi: Record<string, string> = {
   Yesterday: 'कल',
   'Just now': 'अभी-अभी',
   '{n} min ago': '{n} मिनट पहले',
+  '{n} h ago': '{n} घंटे पहले',
+  '{n} d ago': '{n} दिन पहले',
   '{n}s ago': '{n} सेकंड पहले',
   // Shared buttons and states
   Close: 'बंद करें',

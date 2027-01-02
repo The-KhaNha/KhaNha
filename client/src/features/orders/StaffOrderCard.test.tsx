@@ -129,6 +129,13 @@ describe('StaffOrderCard', () => {
     expect(screen.getByText('+1 more')).toHaveClass('bg-gold-50');
   });
 
+  it('shows the whole order note on the tile: an allergy at its end must not fall behind an ellipsis', () => {
+    const note = 'Please pack it separately, and no peanuts at all: severe allergy';
+    render(<StaffOrderCard order={{ ...order, note }} pending={false} onChangeStatus={() => {}} />);
+    const shown = screen.getByText(note).closest('p')!;
+    expect(shown.className).not.toMatch(/line-clamp|truncate/);
+  });
+
   it("shows a line's note under it, so the kitchen sees 'no onions' (P7-B.5)", () => {
     const withNote: Order = { ...order, items: [{ ...order.items[0]!, note: 'No onions' }] };
     render(<StaffOrderCard order={withNote} pending={false} onChangeStatus={() => {}} />);

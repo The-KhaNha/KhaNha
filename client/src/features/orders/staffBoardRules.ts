@@ -1,5 +1,6 @@
 import type { Order, RejectReason, StoreRun } from '../../types/api';
 import { formatAgo } from '../../lib/format';
+import { orderLineOptions } from '../menu/modifierRules';
 import { tr, type Translate } from '../../lib/i18n';
 import { STAFF_FILTERS, isTerminal, matchesFilter, type StaffFilterKey } from './orderStatus';
 
@@ -172,13 +173,14 @@ export function orderAge(
 /** A tile names this many lines; the rest are counted ("+2 more") and read in the opened order. */
 export const TILE_LINES = 3;
 
-/** What a tile lists and what it leaves to the sheet; a hidden line's note must still be signalled. */
+/** What a tile lists and what it leaves to the sheet; a hidden line's note or option must still be signalled. */
 export function tileLines(order: Pick<Order, 'items'>) {
   const rest = order.items.slice(TILE_LINES);
   return {
     shown: order.items.slice(0, TILE_LINES),
     hidden: rest.length,
-    hiddenHasNote: rest.some((item) => Boolean(item.note)),
+    // What to make differently, a note or an option ("no onion"), must not hide behind a plain "+2 more".
+    hiddenHasExtras: rest.some((item) => Boolean(item.note) || Boolean(orderLineOptions(item))),
   };
 }
 

@@ -77,7 +77,7 @@ function OrderCard({
   const late = isLate(order);
   const batch = order.prep?.batch;
   const age = orderAge(order, now, t);
-  const { shown, hidden, hiddenHasNote } = tileLines(order);
+  const { shown, hidden, hiddenHasExtras } = tileLines(order);
   const actionLabel = tileActionLabel(order.status);
 
   function handleAnimationEnd(event: AnimationEvent<HTMLElement>) {
@@ -170,17 +170,17 @@ function OrderCard({
             <p
               className={cn(
                 'mt-1 flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-body font-bold',
-                hiddenHasNote ? 'bg-gold-50 text-gold-700' : 'bg-surface-2',
+                hiddenHasExtras ? 'bg-gold-50 text-gold-700' : 'bg-surface-2',
               )}
             >
-              {hiddenHasNote && <MessageSquareText className="h-4 w-4 shrink-0" aria-hidden />}
+              {hiddenHasExtras && <MessageSquareText className="h-4 w-4 shrink-0" aria-hidden />}
               {t('+{n} more', { n: hidden })}
             </p>
           )}
 
           {order.note && (
             <div className="mt-1 rounded-control bg-gold-50 px-2 py-1 text-body text-gold-700">
-              <p className="line-clamp-2 wrap-anywhere">
+              <p className="wrap-anywhere">
                 <span className="font-bold">{t('Note:')}</span> <bdi>{order.note}</bdi>
               </p>
             </div>
