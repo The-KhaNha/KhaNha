@@ -10,7 +10,7 @@ import type {
 import * as reviewService from '../services/review.service';
 import * as storeService from '../services/store.service';
 import type { BodyHandler, QueryHandler } from '../types/http';
-import { toReviewDto } from '../utils/serializers';
+import { toReviewDto } from '../utils/insightSerializers';
 
 /** POST /api/orders/:id/review: 201 for a new review, 200 for a change or a repeat. Never cached: it is the caller's. */
 export const submitReview: BodyHandler<SubmitReviewInput, { id: string }> = async (req, res) => {

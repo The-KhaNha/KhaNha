@@ -3,7 +3,7 @@ import { currentStore, requestContext } from '../middleware/auth';
 import type { AddExpenseInput, ExpensesQuery, SetCostInput } from '../schemas/cost.schema';
 import * as costService from '../services/cost.service';
 import type { BodyHandler } from '../types/http';
-import { toCostsDto, toExpenseDto } from '../utils/serializers';
+import { toCostsDto, toExpenseDto } from '../utils/insightSerializers';
 
 // Costs and expenses (P7.2), every route after requireStore('costs.edit'). Private figures: never stored.
 

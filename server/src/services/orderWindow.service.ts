@@ -9,7 +9,7 @@ import type { RequestContext } from '../types/auth';
 import type { OrderWindowDto } from '../types/api';
 import { modifierChoiceRequired, notFound, pickupOver, validationError } from '../utils/errors';
 import { isUuid } from '../utils/ids';
-import { toOrderWindowDto } from '../utils/serializers';
+import { toOrderWindowDto } from '../utils/insightSerializers';
 import { invalidateMenus } from './menu.service';
 import { PostgrestError } from '@supabase/supabase-js';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';

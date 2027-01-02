@@ -10,7 +10,7 @@ import type {
 import type { CreateUploadInput } from '../schemas/media.schema';
 import * as complaintService from '../services/complaint.service';
 import type { BodyHandler, QueryHandler } from '../types/http';
-import { toComplaintDto, toHandledComplaintDto } from '../utils/serializers';
+import { toComplaintDto, toHandledComplaintDto } from '../utils/insightSerializers';
 
 // A customer's own words, and who wrote them: never cached by the browser, never logged.
 const answer = (res: Response, body: object) => res.set('Cache-Control', 'no-store').json(body);
