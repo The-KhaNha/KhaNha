@@ -8,6 +8,7 @@ const NAMES: Record<string, string> = {
   notifications_whatsapp: 'WhatsApp order updates',
   order_windows: 'Pre-orders',
   real_payments: 'Real payments',
+  pay_at_counter: 'Payments off: pay at the counter',
   acceptance_flow: 'Cafés accept orders first',
   cancellation_by_customer: 'Customers cancel their own orders',
   announcements: 'Menu banner and notices',

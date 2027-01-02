@@ -30,6 +30,7 @@ export const FLAG_RULES = {
   notifications_push: [],
   notifications_whatsapp: [],
   order_windows: STORE,
+  pay_at_counter: STORE,
   pickup_qr: STORE,
   real_payments: STORE,
   reviews: PERSON,

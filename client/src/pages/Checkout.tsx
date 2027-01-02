@@ -191,6 +191,8 @@ export function CheckoutPage() {
   }, [error, repriceError]);
 
   const policy = changedPolicy ?? quote?.cancellationPolicy ?? null;
+  // Payments off at this store (staging's pay_at_counter): the order is placed unpaid, with no payment step.
+  const counter = quote?.payAtCounter === true;
 
   // Lines the shop can't fulfil as they stand: flagged by the menu refresh or by the server's refusal.
   // A Pay whose answer never came (its key is still kept) may have placed the order and taken the stock the refreshed
@@ -627,10 +629,12 @@ export function CheckoutPage() {
             {leaving
               ? 'Opening payment…'
               : submitting
-                ? 'Starting payment…'
+                ? counter
+                  ? 'Placing order…'
+                  : 'Starting payment…'
                 : repricing
                   ? 'Updating price…'
-                  : `Pay · ${formatPrice(total)}`}
+                  : `${counter ? 'Place order' : 'Pay'} · ${formatPrice(total)}`}
           </Button>
           {blocked ? (
             <p
@@ -646,9 +650,11 @@ export function CheckoutPage() {
           ) : (
             <p className="mt-3 text-center text-xs text-muted">
               {/* The fake provider (local, CI, staging) takes no money: say so, never let it pass for a real payment. */}
-              {provider === 'fake'
-                ? 'Test payment: no money moves.'
-                : "You'll pay on the next screen. Your items are held while you pay."}
+              {counter
+                ? 'You pay at the counter when you collect.'
+                : provider === 'fake'
+                  ? 'Test payment: no money moves.'
+                  : "You'll pay on the next screen. Your items are held while you pay."}
             </p>
           )}
         </Card>

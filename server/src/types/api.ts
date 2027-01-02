@@ -836,7 +836,9 @@ export interface CheckoutQuoteDto {
   /** The policy the customer would agree to (its version is what POST /api/checkout sends back). */
   cancellationPolicy: CancellationPolicyDto;
   /** For a pre-order cart, the run it would be placed for: its pickup window replaces the ETA. null otherwise. */
-  preorder: OrderPreorderDto | null;
+  preorder: OrderPreorderDto | null; /** Payments off at this store (flag `pay_at_counter`, never on production): the order is placed unpaid and paid at
+   * the counter, so the checkout has no payment step. Absent from a server before it. */
+  payAtCounter?: boolean;
 }
 
 /**
