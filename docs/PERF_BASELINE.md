@@ -597,3 +597,33 @@ No remaining HIGH or MEDIUM performance finding.
   `OrderDetailSheet` 2,351 -> 2,549 B; CSS 15,280 -> 15,285 B. The board loads no photos; opening an order now loads one
   400w variant per line (64px box, lazy; 7.5-26 KB each, 90.6 KB for five distinct dishes, immutable), no 900w. A hidden tab
   sends 0 polls. Polling interval and API unchanged. No regression.
+
+- **2027-01-02** · `chore/todo-loose-ends-jan` `5346fb37` (TODO 19; no source change), **first store banner figures with a
+  photo slide** (P7-B.4, #321). WSL2, Chromium headless (Playwright), `vite build --mode development` preview, local API,
+  `/s/campus-cafe/menu` with one PROMOTION slide with a photo, 360x640, Slow 4G, 4x CPU, cold, medians of 3 runs. The
+  control is the same load with the slide dismissed.
+
+  | Menu, logged out | Photo slide, DPR 2       | Photo slide, DPR 1       | Slide dismissed, DPR 2   |
+  | ---------------- | ------------------------ | ------------------------ | ------------------------ |
+  | LCP (runs)       | 2268 ms (2288/2268/2152) | 2144 ms (2144/2148/2132) | 1800 ms (1800/1812/1796) |
+  | LCP element      | banner photo (400w)      | banner photo (400w)      | café name `h1`           |
+  | CLS (runs)       | 0.0021 (0.0021/0/0.0021) | 0.0021 (all three)       | 0 (all three)            |
+
+  The banner photo is 18,940 B (400w; budget 80 KiB), `loading="eager"` (first slide), in a reserved 130x137 px box; its
+  900w (63,494 B) is not requested. The small shift is at about 1.9 s, before the photo arrives, and moves the prep-time
+  pill and category chips, not the photo's box. The banner never moved on its own (`scrollLeft` 0 after 8 s idle); with
+  one slide, swiping and dots were not measured. Within budget (LCP 3000 ms, CLS 0.15). These runs had a store cover that answered 404.
+
+  **With a working cover** (same day and setup, cover repointed to files that exist):
+
+  | Menu, photo slide and cover | DPR 2                    | DPR 1                    |
+  | --------------------------- | ------------------------ | ------------------------ |
+  | LCP (runs)                  | 2024 ms (2024/2020/2088) | 2012 ms (2012/2068/2000) |
+  | LCP element                 | store cover (400w)       | store cover (400w)       |
+  | CLS (runs)                  | 0.0021 (0.0021/0.0021/0) | 0.0021 (0.0021/0/0.0021) |
+
+  The banner photo waits for the cover: its request starts 30 to 45 ms after the cover's response ends (DPR 2: cover done
+  at 1985/1985/2023 ms, banner requested at 2015/2028/2064 ms, cover painted at 2024/2020/2088 ms). At DPR 2 the 900w
+  cover (89,820 B) is fetched alongside the banner photo and does not move the LCP. Within budget. **Local-data caveat:**
+  the menu item photos answered 404 (their files sit under older seeded store ids), so no total-bytes figure was taken.
+  The 1,884 ms menu figure of 2026-12-23 was on another machine and data, so it is not a like-for-like comparison.
