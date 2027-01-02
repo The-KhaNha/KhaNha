@@ -514,6 +514,16 @@ flowchart TD
 
 `createCheckout` refuses with `STORE_CLOSED` (naming `nextChangeAt`) unless the state is `OPEN` or `CLOSING_SOON`.
 
+### Discovery (P12)
+
+The home page's search, "Near you" and My restaurants are worked out on the device from the one public store list
+([ADR-014](adr/014-discovery-ranked-on-the-device.md)). Each `GET /api/stores` row carries `tags`, a `location` (four
+decimals) and a `popularity` bucket (0–3); `storeRules.ts` filters (`searchStores`) and ranks (`rankStores`, weights
+and radius from `/api/config`'s `discovery`) with no request. The position is asked for on a tap
+(`useGeolocation`), kept in memory for the visit (`positionStore`) and never sent, stored or logged. My restaurants
+is a per-person read of store ids (`GET /api/me/favourite-stores`, never cached); `homeSections` draws each store
+once: My restaurants, then Near you, then the rest by area.
+
 ## 5. Cart
 
 The cart lives only in the browser (`khanha_cart` in localStorage) and holds no server state. Code: [client/src/features/cart/cartStore.ts](../client/src/features/cart/cartStore.ts), [client/src/features/cart/cartRules.ts](../client/src/features/cart/cartRules.ts).

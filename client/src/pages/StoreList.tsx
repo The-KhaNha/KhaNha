@@ -1,24 +1,40 @@
-import { useDeferredValue, useRef } from 'react';
+import { Fragment, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { SearchX, Store as StoreIcon, X } from 'lucide-react';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
+import { FavouriteButton } from '../components/FavouriteButton';
 import { IconButton } from '../components/IconButton';
 import { Input } from '../components/Input';
 import { PoliciesLink } from '../components/PoliciesLink';
+import { Skeleton } from '../components/Skeleton';
 import { StoreBanner } from '../components/StoreBanner';
 import { StoreCard, StoreCardSkeleton } from '../components/StoreCard';
 import { selectUser, STORE_SEARCH_DRAFT_KEY, useAuthStore } from '../features/auth/authStore';
 import { useConfig } from '../features/config/useConfig';
+import { readFavouriteCount, rememberFavouriteCount } from '../features/stores/favouriteMemory';
 import { HomeHero } from '../features/stores/HomeHero';
-import { groupByArea, searchStores } from '../features/stores/storeRules';
+import { NearYouRow } from '../features/stores/NearYouRow';
+import { usePositionStore } from '../features/stores/positionStore';
+import { useGeolocation } from '../lib/useGeolocation';
+import {
+  homeSections,
+  rankStores,
+  reasonLine,
+  searchStores,
+  type RankedStore,
+} from '../features/stores/storeRules';
+import { useFavouriteStores } from '../features/stores/useFavouriteStores';
 import { useStores } from '../features/stores/useStores';
 import { useSessionDraft } from '../lib/sessionDraft';
+import type { StoreSummary } from '../types/api';
 
 /** Presentation constant: fewer stores than this are all in view, so there is nothing to search. */
 const SEARCH_FROM_STORES = 6;
 const NO_QUERY = { q: '' };
+/** Presentation constant: My restaurants shows this many before "Show all". */
+const MINE_SHOWN = 3;
 
 /** Keyed on the account: a session that changes under the open page must not keep the previous person's search. */
 export function StoreListPage() {
@@ -43,6 +59,65 @@ function StoreList() {
     features.discovery ? ids.flatMap((id) => tagLabels.get(id) ?? []) : [];
   const matches =
     searchable && query.trim() ? searchStores(stores ?? [], query, tagLabels) : undefined;
+  const favourites = useFavouriteStores();
+  const [showAll, setShowAll] = useState(false);
+  const position = usePositionStore((s) => s.position);
+  // Ranked here, on the device, from the public list: the position never leaves it (ADR-014).
+  const near =
+    features.discovery && position
+      ? { position, radiusKm: discovery.radiusKm, weights: discovery.rankWeights }
+      : undefined;
+  const sections = homeSections(stores ?? [], favourites.storeIds, near);
+  // Held here, not in the row: the row moves when My restaurants appears, and must not forget a denial or an ask.
+  const geo = useGeolocation();
+  // Where focus goes once the control that was pressed is gone: Near you's heading, or the first card Show all drew.
+  // A ref, not state: the press itself re-renders (the position or Show all changes), and the effect after it focuses.
+  const focusAfter = useRef<'near' | 'more' | null>(null);
+  const nearHeading = useRef<HTMLHeadingElement>(null);
+  const mineList = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (focusAfter.current === 'near') nearHeading.current?.focus();
+    if (focusAfter.current === 'more') mineList.current?.querySelectorAll('a')[MINE_SHOWN]?.focus();
+    focusAfter.current = null;
+  });
+  const nearRow = !!features.discovery && !matches && (stores ?? []).some((s) => s.location) && (
+    <NearYouRow
+      geo={geo}
+      radiusKm={discovery.radiusKm}
+      // All stores, favourites too: a kept café in reach is in reach, though it is drawn in My restaurants.
+      empty={!!near && rankStores(stores ?? [], near).length === 0}
+      onLocated={() => (focusAfter.current = 'near')}
+    />
+  );
+  const leading = sections.some((section) => section.kind !== 'area');
+  const mineCount = sections[0]?.kind === 'mine' ? sections[0].stores.length : 0;
+  // The space My restaurants will take, from what the last visit drew, so the list below does not jump.
+  const holding = favourites.isLoading ? readFavouriteCount() : 0;
+  useEffect(() => {
+    if (favourites.loaded && stores) rememberFavouriteCount(mineCount);
+  }, [favourites.loaded, stores, mineCount]);
+  // A newly kept store may sort past the first three (closed ones sink): open the section so it never vanishes.
+  const hearts = {
+    ...favourites,
+    toggle: (storeId: string) => {
+      if (!favourites.storeIds.includes(storeId) && favourites.storeIds.length >= MINE_SHOWN)
+        setShowAll(true);
+      return favourites.toggle(storeId);
+    },
+  };
+  const heart = (store: { id: string; name: string }) =>
+    favourites.on && <FavouriteButton store={store} favourites={hearts} />;
+  const held = holding > 0 && (
+    <div className="mb-6" aria-busy aria-label="Loading My restaurants">
+      <h2 className="eyebrow mb-3 text-muted">My restaurants</h2>
+      <div className="space-y-3">
+        {Array.from({ length: Math.min(holding, MINE_SHOWN) }, (_, i) => (
+          <StoreCardSkeleton key={i} variant="compact" />
+        ))}
+        {holding > MINE_SHOWN && <Skeleton className="h-11 w-full rounded-control" />}
+      </div>
+    </div>
+  );
   const clearSearch = () => {
     setSearch(NO_QUERY);
     searchBox.current?.focus();
@@ -61,11 +136,14 @@ function StoreList() {
       {banner && <StoreBanner slides={banner} />}
       <div className="mt-5">
         {isLoading ? (
-          <div className="space-y-3" aria-busy aria-label="Loading stores">
-            {[0, 1, 2].map((i) => (
-              <StoreCardSkeleton key={i} variant="compact" />
-            ))}
-          </div>
+          <>
+            {held}
+            <div className="space-y-3" aria-busy aria-label="Loading stores">
+              {[0, 1, 2].map((i) => (
+                <StoreCardSkeleton key={i} variant="compact" />
+              ))}
+            </div>
+          </>
         ) : error && !stores?.length ? (
           <ErrorState
             compact
@@ -144,31 +222,77 @@ function StoreList() {
                         tags={labelsOf(store.tags)}
                         highlight={highlight}
                         priority={i === 0}
+                        action={heart(store)}
                       />
                     </li>
                   ))}
                 </ul>
               )}
-              {(matches ? [] : groupByArea(stores)).map((group, g) => (
-                <section
-                  key={group.area === null ? 'no-area' : `area:${group.area}`}
-                  className={g > 0 ? 'mt-6' : undefined}
-                >
-                  {group.area && <h2 className="eyebrow mb-3 text-muted">{group.area}</h2>}
-                  <ul className="space-y-3">
-                    {group.stores.map((store, i) => (
-                      <li key={store.id}>
-                        <StoreCard
-                          variant="compact"
-                          store={store}
-                          tags={labelsOf(store.tags)}
-                          priority={g === 0 && i === 0}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
+              {!matches && held}
+              {!matches && sections[0]?.kind !== 'mine' && nearRow}
+              {(matches ? [] : sections).map((section, g) => {
+                const mine = section.kind === 'mine';
+                // Stores without an area need a heading only when they would read as part of a section above.
+                const title =
+                  section.kind === 'mine'
+                    ? 'My restaurants'
+                    : section.kind === 'near'
+                      ? 'Near you'
+                      : (section.area ?? (leading ? 'More restaurants' : null));
+                const shown: (StoreSummary | RankedStore)[] = section.stores.slice(
+                  0,
+                  mine && !showAll ? MINE_SHOWN : undefined,
+                );
+                return (
+                  <Fragment
+                    key={
+                      section.kind === 'area'
+                        ? `area:${JSON.stringify(section.area)}`
+                        : section.kind
+                    }
+                  >
+                    <section className={g > 0 ? 'mt-6' : undefined}>
+                      {title && (
+                        <h2
+                          ref={section.kind === 'near' ? nearHeading : undefined}
+                          tabIndex={section.kind === 'near' ? -1 : undefined}
+                          className="eyebrow mb-3 text-muted focus:outline-none"
+                        >
+                          {title}
+                        </h2>
+                      )}
+                      <ul ref={mine ? mineList : undefined} className="space-y-3">
+                        {shown.map((store, i) => (
+                          <li key={store.id}>
+                            <StoreCard
+                              variant="compact"
+                              store={store}
+                              tags={labelsOf(store.tags)}
+                              reason={'distanceKm' in store ? reasonLine(store) : undefined}
+                              priority={g === 0 && i === 0}
+                              action={heart(store)}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                      {mine && !showAll && section.stores.length > MINE_SHOWN && (
+                        <Button
+                          variant="secondary"
+                          fullWidth
+                          className="mt-3"
+                          onClick={() => {
+                            setShowAll(true);
+                            focusAfter.current = 'more';
+                          }}
+                        >
+                          Show all ({section.stores.length})
+                        </Button>
+                      )}
+                    </section>
+                    {mine && <div className="mt-6">{nearRow}</div>}
+                  </Fragment>
+                );
+              })}
             </>
           )
         )}

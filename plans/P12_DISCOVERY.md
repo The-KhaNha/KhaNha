@@ -10,11 +10,11 @@ section to a sentence and links ([docs/README.md](../docs/README.md)).
 > **Status, 1 January 2027: being built, as three PRs** (the user: "implement entire P12 in 3–7 PRs"; D1–D12 taken at
 > their defaults).
 >
-> | PR  | Plan PRs | Theme                                                                                                                      | State       |
-> | --- | -------- | -------------------------------------------------------------------------------------------------------------------------- | ----------- |
-> | A   | 01 + 04  | Server: discovery fields, settings and My restaurants (both migrations in one PR, so only one schema PR is ever in flight) | open        |
-> | B   | 02 + 03  | Client: tags and location in Manage, search on the home page                                                               | not started |
-> | C   | 05 + 06  | Client: hearts, My restaurants, the suggestion, Near you                                                                   | not started |
+> | PR  | Plan PRs | Theme                                                                                                                      | State         |
+> | --- | -------- | -------------------------------------------------------------------------------------------------------------------------- | ------------- |
+> | A   | 01 + 04  | Server: discovery fields, settings and My restaurants (both migrations in one PR, so only one schema PR is ever in flight) | merged (#418) |
+> | B   | 02 + 03  | Client: tags and location in Manage, search on the home page                                                               | open (#420)   |
+> | C   | 05 + 06  | Client: hearts, My restaurants, the suggestion, Near you                                                                   | open          |
 
 ## How the team works P12
 
@@ -148,7 +148,7 @@ verdict is named where the plan already knows it.
 
 ### PR 01 — Server: tags, location and popularity on the store list (P12.1, P12.2)
 
-- [ ] Merged (in PR A)
+- [x] Merged (in PR A, #418)
 
 **As built, where it differs from the text below:** `StoreDto` (the single store) does not gain the three fields:
 nothing on the store page reads them, and a bucket is a rank among the listed stores. Tags are stored as ids
@@ -202,7 +202,7 @@ tag shows on the next read, and the payload test is green.
 
 ### PR 02 — Client: cuisine tags and the café's location in Manage (P12.1, P12.2)
 
-- [ ] Merged (in PR B)
+- [ ] Merged (in PR B, #420)
 
 `/before-write`: reuse-scout, expected REUSE for the tag picker (the chips the review sheet uses for its tags) and
 NO MATCH for the location hook.
@@ -230,7 +230,7 @@ next read.
 
 ### PR 03 — Client: search on the home page (P12.1)
 
-- [ ] Merged (in PR B)
+- [ ] Merged (in PR B, #420)
 
 `/before-write`: reuse-scout, expected REUSE for the field (the staff board's search input) and EXTEND for
 `StoreCard` (a `highlight` prop).
@@ -258,7 +258,7 @@ INP trace would flag.
 
 ### PR 04 — Server: My restaurants (P12.3)
 
-- [ ] Merged (in PR A)
+- [x] Merged (in PR A, #418)
 
 **As built:** as written; a malformed id is 404 from the service (`isUuid`), not the params validator's 400.
 
@@ -306,6 +306,9 @@ Docs: `docs/SCHEMA.md`, `docs/API.md` (the three routes and the code), `docs/PER
 
 - [ ] Merged (in PR C)
 
+**As built:** on a compact card the heart stands where the chevron was (a 360px row has room for one); the storage
+keys are `khanha_favourite_count` and `khanha_favourite_answered`; Add or Not now is remembered per store.
+
 `/before-write`: reuse-scout, expected EXTEND (`StoreCard` gains an `action` slot; `IconButton` gains
 `aria-pressed`) and NO MATCH for the hook.
 
@@ -344,6 +347,11 @@ same account on a second device sees it, and with the network cut the heart empt
 ### PR 06 — Client: Near you (P12.2)
 
 - [ ] Merged (in PR C)
+
+**As built:** the reason line is "400 m away" (with "Popular near you · " in front for bucket 3), under the card's
+open pill, which already says "Closes at 9:00 PM"; the row is shown only when some listed café has a location, and
+once located with none in reach it says so. The logger needs no test of its own: nothing passes it the position,
+and the e2e case checks every request (client error reports included) and both storages for its digits.
 
 `/before-write`: reuse-scout, expected REUSE (`useGeolocation` from PR 02) and EXTEND (`storeRules.ts`).
 

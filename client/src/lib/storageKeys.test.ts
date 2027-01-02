@@ -78,6 +78,14 @@ const STORAGE_KEYS: Record<
     scope: 'user-data',
     why: "the last good per-caller café feature flags (localStorage), the staff board's fallback; cleared on sign-in and sign-out",
   },
+  khanha_favourite_count: {
+    scope: 'user-data',
+    why: 'how many My restaurants cards the home page drew (a number), to hold their space; cleared on sign-in and sign-out',
+  },
+  khanha_favourite_answered: {
+    scope: 'user-data',
+    why: 'store ids whose "Add to My restaurants?" card was answered; cleared on sign-in and sign-out',
+  },
   khanha_section: {
     scope: 'device',
     why: 'sessionStorage: the last section (customer, staff, admin) this tab showed, so a shared page keeps its chrome; cleared on sign-in and sign-out',

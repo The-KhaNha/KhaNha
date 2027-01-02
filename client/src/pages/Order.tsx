@@ -33,6 +33,7 @@ import { asksForPushOnOrder } from '../features/notifications/notificationRules'
 import { ReportProblem } from '../features/complaints/ReportProblem';
 import { ReviewCard } from '../features/reviews/ReviewCard';
 import { useOrder } from '../features/orders/useOrder';
+import { FavouriteSuggestion } from '../features/stores/FavouriteSuggestion';
 import { PaymentStep } from '../features/checkout/PaymentStep';
 import { isAwaitingPayment } from '../features/checkout/paymentRules';
 import { useSettleCheckout } from '../features/checkout/useSettleCheckout';
@@ -159,6 +160,9 @@ export function OrderPage() {
           onRefused={retry}
         />
       )}
+
+      {/* Mounted only once collected, so My restaurants is read then and never by the order's poll. */}
+      {order.status === 'COLLECTED' && <FavouriteSuggestion store={order.store} />}
 
       {asksForPushOnOrder(order.status) && <PushAsk />}
       {!isTerminal(order.status) && <WhatsAppAsk storeId={order.store.id} orderId={order.id} />}

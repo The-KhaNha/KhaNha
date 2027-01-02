@@ -3,6 +3,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Store, StoreSummary } from '../types/api';
+import type { Favourites } from '../features/stores/useFavouriteStores';
+import { FavouriteButton } from './FavouriteButton';
 import { StoreCard } from './StoreCard';
 import { OpenPill } from './OpenPill';
 
@@ -177,4 +179,34 @@ describe('StoreCard compact: search and cuisine', () => {
     expect(screen.getByRole('heading')).toHaveTextContent('Campus Cafe');
     expect(screen.getByText('Thali · Rolls')).toHaveClass('truncate');
   });
+});
+
+describe('StoreCard with an action', () => {
+  it.each(['full', 'compact'] as const)(
+    'keeps the heart outside every link, with its name and pressed state (%s)',
+    (variant) => {
+      const favourites: Favourites = {
+        on: true,
+        signedIn: true,
+        loaded: true,
+        isLoading: false,
+        storeIds: ['s1'],
+        suggestedStoreIds: [],
+        errorOf: () => '',
+        toggle: () => Promise.resolve(null),
+      };
+      const { container } = render(
+        <MemoryRouter>
+          <StoreCard
+            variant={variant}
+            store={store}
+            action={<FavouriteButton store={store} favourites={favourites} />}
+          />
+        </MemoryRouter>,
+      );
+      const heart = screen.getByRole('button', { name: 'Remove Campus Cafe from My restaurants' });
+      expect(heart).toHaveAttribute('aria-pressed', 'true');
+      expect(container.querySelector('a button, a a, a input, a [tabindex]')).toBeNull();
+    },
+  );
 });
