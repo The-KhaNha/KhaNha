@@ -22,7 +22,7 @@ import type {
   AnalyticsPayoutsDto,
   AnalyticsSummaryDto,
 } from '../types/api';
-import { toAnalyticsFiguresDto } from '../utils/serializers';
+import { toAnalyticsFiguresDto } from '../utils/insightSerializers';
 import { readAll, supabaseAdmin } from '../utils/supabase';
 import { assertOwnsBrand } from './brand.service';
 import { getStoreById } from './store.service';

@@ -163,8 +163,11 @@ number, and one shared KhaNha number; the app talks to Meta's Cloud API.
    number (with the country code) for the store, status `PENDING` while Meta reviews it and `LIVE` once it can send.
    A café's own number is offered to customers and sends only while `LIVE`.
 5. **Turning it on.** The `notifications_whatsapp` flag ships on; set `whatsappMonthlyTemplateCap` in the site
-   settings above 0 (it ships at 0, so nothing is sent until an admin chooses a budget). Meta bills each template
-   message; replies inside a chat the customer opened are free.
+   settings above 0 (it ships at 0, so nothing is sent until an admin chooses a budget). Meta bills each delivered template
+   message (marketing, utility, authentication), utility ones inside a chat the customer opened too since 1 October 2026
+   (Meta's status webhooks mark them `regular`); replies inside that chat (service messages) are free for the first 1,000
+   a number a month, then billed ([Meta pricing](https://developers.facebook.com/docs/whatsapp/pricing), checked 2 January
+   2027; India rates are in Meta's INR rate card).
 
 6. **Phone codes (P15 part 07).** The platform's own number sends the code that proves a customer's phone, not a café's.
    Add it to the business account like a café's number (step 4) and put Meta's id for it in

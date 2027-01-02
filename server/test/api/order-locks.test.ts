@@ -38,6 +38,32 @@ describe('ordering inside the database', () => {
     }
   });
 
+  // A pre-order run move marks analytics days order by order, so two moves at one store with crossing days would hold
+  // each other's next analytics_dirty key and deadlock (#379, TODO 25). The race needs two connections in lockstep, so
+  // this pins the lock instead: every writer of analytics_dirty takes the store's lock before its insert, and a new
+  // writer fails here until it does.
+  it('every function that marks analytics days takes the store analytics lock before it inserts', () => {
+    const rows = localSql<{ name: string; src: string }>(
+      `select proname as name, prosrc as src from pg_proc
+        where pronamespace = 'public'::regnamespace and lower(prosrc) ~ 'insert\\s+into\\s+public\\.analytics_dirty'`,
+    );
+    // Each writer's store id, as its lock key spells it: a key on anything else locks the wrong thing.
+    const storeIds: Record<string, string> = {
+      mark_analytics_dirty: 'id',
+      mark_analytics_moved_day: 'new.store_id',
+      mark_analytics_order: 'store_id',
+    };
+    expect(rows.map((r) => r.name).sort()).toEqual(Object.keys(storeIds).sort());
+    for (const { name, src } of rows) {
+      const flat = src.replace(/\s+/g, ' ').toLowerCase();
+      const lock = flat.indexOf(
+        `pg_advisory_xact_lock(hashtextextended('analytics_dirty:' || ${storeIds[name]}::text, 0))`,
+      );
+      expect(lock, name).toBeGreaterThan(-1);
+      expect(lock, name).toBeLessThan(flat.indexOf('insert into public.analytics_dirty'));
+    }
+  });
+
   // Stamped when written, not when the transaction began: a transition that waited on another's lock must still sort
   // after it, or an order's events and audit rows read CANCELLED before PREPARING.
   it.each(['domain_events', 'audit_log'])(
