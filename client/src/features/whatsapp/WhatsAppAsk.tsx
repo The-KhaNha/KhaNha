@@ -16,6 +16,8 @@ interface WhatsAppAskProps {
   storeId: string;
   /** The store's live number, when the page already has the store (its menu); omitted, the store is read. */
   number?: string | null;
+  /** The number is the shared KhaNha one (P16), when the page already has the store; omitted, the store is read. */
+  shared?: boolean;
   /**
    * The order page's order (P7-B PR 26): one that came from the chat's "Review and pay" links that chat in one tap when
    * the account's proved phone is the chat's number; otherwise the tap opens the chat with a link code, as without it.
@@ -30,7 +32,7 @@ interface WhatsAppAskProps {
  * fresh link code and opens the café's chat with it typed in; sending it links the chat (the server never links a
  * number by itself). The text says who will write, as Meta's opt-in rules ask.
  */
-export function WhatsAppAsk({ storeId, number, orderId, className }: WhatsAppAskProps) {
+export function WhatsAppAsk({ storeId, number, shared, orderId, className }: WhatsAppAskProps) {
   const user = useAuthStore(selectUser);
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const config = useConfig();
@@ -41,6 +43,8 @@ export function WhatsAppAsk({ storeId, number, orderId, className }: WhatsAppAsk
     enabled: wanted && number === undefined,
   });
   const live = number === undefined ? (store.data?.whatsapp?.number ?? null) : number;
+  // Who will write, as Meta's opt-in asks: a café on the shared number is written for from KhaNha's own number.
+  const fromShared = shared ?? store.data?.whatsapp?.shared ?? false;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!wanted) return null;
@@ -95,8 +99,9 @@ export function WhatsAppAsk({ storeId, number, orderId, className }: WhatsAppAsk
       <div className="min-w-0 flex-1 basis-40">
         <p className="text-body font-bold">Get updates on WhatsApp</p>
         <p className="text-caption text-muted">
-          {APP_TITLE} will message you from this café&rsquo;s number when your order is confirmed,
-          ready or cancelled. Send STOP any time.
+          {APP_TITLE} will message you from{' '}
+          {fromShared ? `${APP_TITLE}’s WhatsApp number` : 'this café’s number'} when your order is
+          confirmed, ready or cancelled. Send STOP any time.
         </p>
         {error && (
           <p role="alert" className="text-caption font-semibold text-brand-700">

@@ -49,6 +49,8 @@ export interface BotStore {
   inbox: boolean;
   /** The `whatsapp_ordering` flag for this store. */
   ordering: boolean;
+  /** Answering on the platform's shared KhaNha number (P16): the customer may switch to another café. */
+  shared: boolean;
 }
 export interface BotOrder {
   id: string;
@@ -95,7 +97,9 @@ export type BotEffect =
   | { type: 'toInbox'; text: string }
   | { type: 'report'; orderId: string; text: string }
   /** The cart became the handoff behind facts.handoffUrl: the caller saves it in the same commit. */
-  | { type: 'handoff' };
+  | { type: 'handoff' }
+  /** On the shared number: forget this café for the customer and ask which café (the caller, after the commit). */
+  | { type: 'switch' };
 export interface BotTurn {
   replies: BotReply[];
   chat: BotChat;
@@ -205,6 +209,14 @@ export function botNeeds(chat: BotChat, inbound: BotInbound): BotNeeds {
 export function botTurn(chat: BotChat, inbound: BotInbound, facts: BotFacts): BotTurn {
   const said = normalise(inbound.text);
   const tap = inbound.tapped ? (inbound.text ?? '') : null;
+  // The shared number's "Switch café": the staff's chat goes back to the bot (one thread, one café at a time; D5).
+  if (tap === 'SWITCH' && facts.store.shared)
+    return {
+      replies: [],
+      chat: { ...chat, mode: 'BOT', state: {} },
+      effects:
+        chat.mode === 'STAFF' ? [{ type: 'release' }, { type: 'switch' }] : [{ type: 'switch' }],
+    };
   const { store } = facts;
   const turn = (replies: BotReply[], next: Partial<BotChat> = {}, effects: BotEffect[] = []) => ({
     replies,
@@ -361,6 +373,9 @@ function greetingButtons(facts: BotFacts): BotReply[] {
       ? [{ id: 'CALL', title: 'Call the café', description: "The café's phone number" }]
       : []),
     { id: 'HELP', title: 'Help', description: 'What this chat can do' },
+    ...(store.shared
+      ? [{ id: 'SWITCH', title: 'Switch café', description: 'Talk to another café on KhaNha' }]
+      : []),
   ];
   return [
     buttons('Or choose here:', choices),
@@ -600,4 +615,42 @@ function review(chat: BotChat, facts: BotFacts): BotReply[] {
       facts.handoffUrl ?? store.menuUrl,
     ),
   ];
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The shared number's café picker (P16 PR 02, D3): no café chosen yet, so no store's facts; pure like the rest.
+
+/** The cafés one page of the picker lists (the list's ten rows, less one for More). */
+export const PICKER_PAGE = 9;
+const PICK = 'STORE:';
+const PICK_PAGE = 'STORES:';
+
+export interface PickerCafe {
+  id: string;
+  name: string;
+  area: string | null;
+}
+
+/** "Which café?": a page of the cafés on the shared number, with More when there are others. */
+export function cafePicker(cafes: PickerCafe[], page: number): BotReply[] {
+  if (cafes.length === 0)
+    return [{ kind: 'text', text: 'No café answers on this number yet. Try again later.' }];
+  const last = Math.max(0, Math.ceil(cafes.length / PICKER_PAGE) - 1);
+  const at = Math.min(Math.max(0, page), last);
+  const rows = cafes.slice(at * PICKER_PAGE, (at + 1) * PICKER_PAGE).map((cafe) => ({
+    id: `${PICK}${cafe.id}`,
+    title: cafe.name,
+    ...(cafe.area && { description: cafe.area }),
+  }));
+  if (at < last)
+    rows.push({ id: `${PICK_PAGE}${at + 1}`, title: 'More cafés', description: 'The next page' });
+  return [list('Which café do you want to talk to?', 'Choose a café', rows)];
+}
+
+/** What a tap on the picker names: a café (to check against the list: the bot trusts no tap) or a page; else null. */
+export function pickerTap(id: string | null): { storeId: string } | { page: number } | null {
+  if (!id) return null;
+  if (id.startsWith(PICK)) return { storeId: id.slice(PICK.length) };
+  const page = /^STORES:(\d{1,3})$/.exec(id)?.[1];
+  return page === undefined ? null : { page: Number(page) };
 }

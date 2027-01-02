@@ -12,6 +12,7 @@ const row = (extra: Partial<Row> = {}): Row => ({
   storeId: 's1',
   storeName: 'North Cafe',
   brandName: 'Brew',
+  shared: false,
   phoneNumberId: null,
   number: null,
   status: 'OFF',
@@ -44,11 +45,29 @@ describe('StoreWhatsApp', () => {
         phoneNumberId: '1065',
         number: '+91 98765 43210',
         status: 'LIVE',
+        shared: false,
       }),
     );
     expect(await screen.findByText('+919876543210')).toBeVisible();
     expect(screen.getByText('Live')).toBeVisible();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('puts a café on the KhaNha number, and its row says so (P16)', async () => {
+    svc.fetchStoreWhatsApp.mockResolvedValue([row()]);
+    svc.setStoreWhatsApp.mockResolvedValue(row({ shared: true }));
+    render(<StoreWhatsApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit WhatsApp for North Cafe' }));
+    const form = screen.getByRole('form', { name: 'North Cafe' });
+    fireEvent.click(within(form).getByRole('switch', { name: /On the KhaNha number/ }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(svc.setStoreWhatsApp).toHaveBeenCalledWith(
+        's1',
+        expect.objectContaining({ status: 'OFF', shared: true }),
+      ),
+    );
+    expect(await screen.findByText('KhaNha number')).toBeVisible();
   });
 
   it('asks before going live, and keeping it off sends nothing', async () => {
@@ -90,6 +109,7 @@ describe('StoreWhatsApp', () => {
       phoneNumberId: '1',
       number: '919876543210',
       status: 'LIVE',
+      shared: false,
     });
   });
 

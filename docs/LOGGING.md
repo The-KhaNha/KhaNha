@@ -178,7 +178,9 @@ told apart by `process`.
 `null` in the body when the read fails. A handler's own lines (`notifyHandler`'s `info` "Order event", "Complaint event" and "Pre-order run closed" (`windowRunId`); `mediaHandler`'s `info` "Photo processed" with
 `uploadId` and `variants`, and `warn` "Photo refused" with `uploadId` and `failure`, a photo that can never be processed; `info` "Media swept" with
 `uploads` and `failed`, once a night, and `warn` "Media sweep skipped an upload" with `err` and `uploadId`:
-expected, but worth noticing; `paymentsHandler`'s `info` "Payment event handled" and `error` "Refund needs manual review" with `refundId` and `attempts`, the last attempt of a refund, which then waits for a person) use the logger it is given.
+expected, but worth noticing; `paymentsHandler`'s `info` "Payment event handled" and `error` "Refund needs manual review" with `refundId` and `attempts`, the last attempt of a refund, which then waits for a person; `whatsappHandler`'s `info` "WhatsApp photo stored" with
+`messageId` and `uploadId`, and `warn` "WhatsApp photo not kept" with `messageId` and `reason`, never the media id or
+its link; `info` "WhatsApp café chosen" with `eventRowId` and `storeId`, and `warn` "WhatsApp café picker not sent" with `err` and `eventRowId`) use the logger it is given.
 
 ### The reconciler
 
@@ -255,7 +257,7 @@ The server redacts these paths to `[Redacted]` (`REDACT_PATHS` in `server/src/ut
   logs `Phone code sent` with the user id only, never the code or the number.
   `server/test/api/whatsapp.test.ts` fails if a number, a chat id, a code or a text reaches a log line. From P7-B.3b
   also the name WhatsApp shows for a sender (`senderName`, `sender_name`); the bot logs only the event row id and
-  what it did, a staff reply only the store, the chat id and the member, and `server/test/api/whatsappChat.test.ts`
+  what it did, a staff reply only the store, the chat id, the member and `photo` (a boolean: a photo was sent), and `server/test/api/whatsappChat.test.ts`
   fails if a text or a name reaches a line.
 - Web Push (P6.3): `VAPID_PRIVATE_KEY`, and a push subscription's `endpoint` (a capability URL: whoever has it can push
   to that device) and `p256dh` (its encryption key), each at the top level and one level down

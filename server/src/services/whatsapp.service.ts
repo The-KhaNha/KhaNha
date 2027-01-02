@@ -24,7 +24,9 @@ import { isEnabled } from './flags.service';
 import { notificationForSend, orderFacts, whatsappOn } from './notification.service';
 import { getOrder } from './order.service';
 import { getActiveStore, invalidateStore } from './store.service';
-import { chatTurn, touchChat } from './whatsappChat.service';
+import { chatTurn, platformNumber, touchChat } from './whatsappChat.service';
+import { needsPicker, pickCafe, routeNow } from './whatsappPicker.service';
+import { answeringNumber } from '../domain/whatsappNumber';
 import { audited } from './team.service';
 
 // WhatsApp (P7-B.3a, ADR-013, docs/JOBS.md "WhatsApp"). Phone numbers, WhatsApp ids, message texts and link codes
@@ -98,9 +100,13 @@ export async function receiveWebhook(
         p_sender_name: message.senderName ?? undefined,
         p_sent_at: message.sentAt ?? undefined,
         p_title: message.title ?? undefined,
+        p_media_id: message.media?.id,
+        p_media_mime: message.media?.mime,
+        p_shared_number_id: env.WHATSAPP_PLATFORM_PHONE_NUMBER_ID,
       })
       .throwOnError();
-    if (data === 'NEW') counts.stored += 1;
+    // NEEDS_STORE: on the shared number with no café chosen yet; the worker asks which (P16 PR 02).
+    if (data === 'NEW' || data === 'NEEDS_STORE') counts.stored += 1;
     else if (data === 'REPEAT') counts.repeats += 1;
     else counts.unknownNumber += 1;
   }
@@ -125,7 +131,7 @@ export function verificationChallenge(query: Record<string, unknown>): string | 
 // A store's number (admin)
 
 const STORE_WHATSAPP_SELECT =
-  'id, name, whatsapp_phone_number_id, whatsapp_number, whatsapp_status, brand:brands!stores_brand_id_fkey!inner(name)';
+  'id, name, whatsapp_phone_number_id, whatsapp_number, whatsapp_status, whatsapp_shared, brand:brands!stores_brand_id_fkey!inner(name)';
 
 type StoreWhatsAppRow = {
   id: string;
@@ -133,6 +139,7 @@ type StoreWhatsAppRow = {
   whatsapp_phone_number_id: string | null;
   whatsapp_number: string | null;
   whatsapp_status: string;
+  whatsapp_shared: boolean;
   brand: { name: string };
 };
 
@@ -143,6 +150,7 @@ const toStoreWhatsAppDto = (row: StoreWhatsAppRow): StoreWhatsAppDto => ({
   phoneNumberId: row.whatsapp_phone_number_id,
   number: row.whatsapp_number,
   status: row.whatsapp_status as WhatsAppStatus,
+  shared: row.whatsapp_shared,
 });
 
 /** Every branch (not templates) with its WhatsApp number, by brand and name. Never cached: the numbers are an admin's. */
@@ -171,6 +179,7 @@ export async function setStoreWhatsApp(
           whatsapp_phone_number_id: input.phoneNumberId,
           whatsapp_number: input.number,
           whatsapp_status: input.status,
+          ...(input.shared !== undefined && { whatsapp_shared: input.shared }),
         })
         .eq('id', storeId)
         .eq('is_template', false)
@@ -197,6 +206,15 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 8;
 const LINK_COMMAND = new RegExp(`^LINK\\s+([${CODE_ALPHABET}]{${CODE_LENGTH}})$`, 'i');
 
+/**
+ * The events that are ever handled, as a PostgREST filter: any with a store; on the shared number, also one with no café
+ * yet (the picker handles it, P16). One to a number no store holds is recorded only.
+ */
+const handledEvents = () => {
+  const shared = platformNumber().id;
+  return `store_id.not.is.null${shared ? `,phone_number_id.eq.${shared}` : ''}`;
+};
+
 const isStop = (row: { type: string; body: string | null }) =>
   row.type === 'text' && /^stop$/i.test((row.body ?? '').trim());
 
@@ -208,7 +226,7 @@ async function linkWaiting(row: { wa_id: string; received_at: string }) {
     .eq('wa_id', row.wa_id)
     .eq('type', 'text')
     .is('handled_at', null)
-    .not('store_id', 'is', null)
+    .or(handledEvents())
     .lt('received_at', row.received_at)
     .ilike('body', 'link%')
     .throwOnError();
@@ -218,16 +236,15 @@ async function linkWaiting(row: { wa_id: string; received_at: string }) {
 export const hashLinkCode = (code: string) =>
   createHash('sha256').update(code.toUpperCase()).digest('hex');
 
-/** The store's live WhatsApp number when the customer may link through it, else 409 WHATSAPP_NOT_AVAILABLE. */
+/**
+ * The number the customer links through, the one the café answers on (its own LIVE one, or the shared KhaNha number,
+ * P16), else 409 WHATSAPP_NOT_AVAILABLE.
+ */
 async function liveNumber(storeId: string, userId: string): Promise<string> {
   const store = await getActiveStore(storeId);
-  if (
-    store.whatsapp_status !== 'LIVE' ||
-    !store.whatsapp_number ||
-    !(await whatsappOn(storeId, userId))
-  )
-    throw whatsappNotAvailable();
-  return store.whatsapp_number;
+  const number = answeringNumber(store, platformNumber())?.number;
+  if (!number || !(await whatsappOn(storeId, userId))) throw whatsappNotAvailable();
+  return number;
 }
 
 /**
@@ -334,11 +351,14 @@ const REPLY = {
  * transaction as the turn, so a failed turn is retried). Done once: a redelivered job finds the row handled. A
  * command's reply goes after the row is marked, so a retry never repeats an answer; a failed reply is lost.
  */
+/** Most older messages one handles first: a backlog past it waits for its own jobs. */
+const OLDER_MAX = 20;
+
 export async function handleInbound(eventRowId: string, requestId: string | null, log: Logger) {
   const { data: row } = await supabaseAdmin
     .from('whatsapp_events')
     .select(
-      'id, store_id, wa_id, sender_phone, sender_name, type, body, title, handled_at, phone_number_id, received_at, sent_at',
+      'id, store_id, wa_id, sender_phone, sender_name, type, body, title, handled_at, phone_number_id, received_at, sent_at, media_id, media_mime',
     )
     .eq('id', eventRowId)
     .maybeSingle()
@@ -346,25 +366,30 @@ export async function handleInbound(eventRowId: string, requestId: string | null
   if (!row || row.handled_at) return 'skipped';
 
   // Jobs run concurrently, so a STOP can reach here before the LINK sent ahead of it and be lost on a chat not yet
-  // linked. The chat's older unhandled messages go first, oldest first (each call does the same for its own elders).
-  const { data: older } = await supabaseAdmin
-    .from('whatsapp_events')
-    .select('id')
-    .eq('wa_id', row.wa_id)
-    .is('handled_at', null)
-    // A message to a number no store holds is recorded only, never handled (nor a STOP in it obeyed).
-    .not('store_id', 'is', null)
-    .lt('received_at', row.received_at)
-    .order('received_at')
-    .limit(1)
-    .throwOnError();
-  // A message waits for the ones before it (a complaint's text needs its "Report a problem" tap). Only a STOP goes
-  // past an older failure, and never past a LINK still waiting: that LINK says whose updates the STOP turns off.
-  if (older[0])
-    await handleInbound(older[0].id, requestId, log).catch(async (err: unknown) => {
+  // linked, and a message after a café choice would route before it (P16). Every older unhandled message goes first,
+  // oldest first, each tried once here (each call does the same for its own elders).
+  const tried = new Set<string>();
+  for (let i = 0; i < OLDER_MAX; i++) {
+    const { data: older } = await supabaseAdmin
+      .from('whatsapp_events')
+      .select('id')
+      .eq('wa_id', row.wa_id)
+      .is('handled_at', null)
+      .or(handledEvents())
+      .lt('received_at', row.received_at)
+      .order('received_at')
+      .limit(tried.size + 1)
+      .throwOnError();
+    const next = older.find((event) => !tried.has(event.id));
+    if (!next) break;
+    tried.add(next.id);
+    // A message waits for the ones before it (a complaint's text needs its "Report a problem" tap). Only a STOP goes
+    // past an older failure, and never past a LINK still waiting: that LINK says whose updates the STOP turns off.
+    await handleInbound(next.id, requestId, log).catch(async (err: unknown) => {
       if (!isStop(row) || (await linkWaiting(row))) throw err;
-      log.warn({ err, eventRowId: older[0]?.id }, 'Older WhatsApp message failed');
+      log.warn({ err, eventRowId: next.id }, 'Older WhatsApp message failed');
     });
+  }
 
   // The chat's two keys: Meta's business-scoped id when it sent one (else the number), and the number. A chat linked
   // while Meta sent only the number moves to the id the first time it arrives with one.
@@ -403,7 +428,11 @@ export async function handleInbound(eventRowId: string, requestId: string | null
   }
 
   if (!reply) {
-    const handled = await chatTurn(row, requestId, log);
+    // On the shared number with no café chosen yet (P16): the picker asks which, or starts the one named.
+    const routed = await routeNow(row);
+    const handled = (await needsPicker(routed))
+      ? await pickCafe(routed, requestId, log)
+      : await chatTurn(routed, requestId, log);
     log.info({ eventRowId, command: 'none', handled }, 'WhatsApp message handled');
     return handled;
   }
@@ -469,14 +498,15 @@ export async function sendWhatsAppNotification(
       .throwOnError(),
     supabaseAdmin
       .from('stores')
-      .select('whatsapp_phone_number_id, whatsapp_status')
+      .select('whatsapp_phone_number_id, whatsapp_number, whatsapp_status, whatsapp_shared')
       .eq('id', storeId)
       .maybeSingle()
       .throwOnError(),
   ]);
   if (!profile?.whatsapp_id || !profile.whatsapp_opt_in_at) return skipped('not linked');
-  if (store?.whatsapp_status !== 'LIVE' || !store.whatsapp_phone_number_id)
-    return skipped('no number');
+  // From the café's own LIVE number, else the shared KhaNha number it is on (P16, D2); the template names the café.
+  const from = store && answeringNumber(store, platformNumber())?.id;
+  if (!from) return skipped('no number');
 
   const { data: claim } = await supabaseAdmin
     .rpc('claim_whatsapp_send', {
@@ -492,7 +522,7 @@ export async function sendWhatsAppNotification(
     return 'capped';
   }
   try {
-    await sender.sendTemplate(store.whatsapp_phone_number_id, profile.whatsapp_id, {
+    await sender.sendTemplate(from, profile.whatsapp_id, {
       name: template.whatsapp.name,
       language: WHATSAPP_TEMPLATE_LANGUAGE,
       bodyParams: template.whatsapp.params(found.facts),

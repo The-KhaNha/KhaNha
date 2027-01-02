@@ -27,6 +27,7 @@ const store = (slug: string, isTemplate = false): ManagedStore => ({
   contactPhone: null,
   supportWhatsappNumber: null,
   whatsappNumber: null,
+  whatsappChatUrl: null,
   tagline: '',
   description: '',
   imageUrl: null,

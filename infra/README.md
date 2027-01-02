@@ -306,7 +306,8 @@ The app's one secret per environment, `khanha/production/app` (and `khanha/stagi
 `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (all three or none; without them push notifications stay off, silently), and
 `WHATSAPP_PROVIDER` (`meta`) with `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` (all four or
 none; without them WhatsApp stays off and its webhook is 404; [DEPLOYMENT.md](../docs/DEPLOYMENT.md#whatsapp)), with
-`WHATSAPP_PLATFORM_PHONE_NUMBER_ID` and `AUTH_SMS_HOOK_SECRET` for phone codes (P15; DEPLOYMENT.md "WhatsApp" step 6),
+`WHATSAPP_PLATFORM_PHONE_NUMBER_ID` and `AUTH_SMS_HOOK_SECRET` for phone codes (P15; DEPLOYMENT.md "WhatsApp" step 6)
+and, with `WHATSAPP_PLATFORM_NUMBER`, the shared KhaNha number cafés without their own can use (P16),
 and the payment provider's keys: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` (test keys in
 staging's secret, live keys in production's; `PAYMENT_PROVIDER` itself is a parameter), or `CASHFREE_APP_ID` and
 `CASHFREE_SECRET_KEY` after the switch ([PAYMENTS.md](../docs/PAYMENTS.md)).

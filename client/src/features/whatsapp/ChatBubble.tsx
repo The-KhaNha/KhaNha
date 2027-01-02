@@ -2,12 +2,23 @@ import { TimeText } from '../../components/TimeText';
 import { cn } from '../../lib/cn';
 import { useT } from '../../lib/i18n';
 import type { WhatsAppChatMessage } from '../../types/api';
-import { isEmojiOnly, otherLabel } from './chatRules';
+import { ChatPhoto } from './ChatPhoto';
+import { captionOf, isEmojiOnly, otherLabel } from './chatRules';
 
 /** One message: the customer's on the left, the café's on the right, the bot's muted and labelled. Text, never HTML. */
-export function ChatBubble({ message }: { message: WhatsAppChatMessage }) {
+export function ChatBubble({
+  message,
+  storeId,
+  chatId,
+}: {
+  message: WhatsAppChatMessage;
+  storeId: string;
+  chatId: string;
+}) {
   const t = useT();
   const { direction, fromBot, kind, body } = message;
+  const picture = kind === 'image' || kind === 'sticker';
+  const caption = picture ? captionOf(message) : null;
   const large = kind === 'text' && isEmojiOnly(body);
   return (
     <div
@@ -26,7 +37,12 @@ export function ChatBubble({ message }: { message: WhatsAppChatMessage }) {
       )}
     >
       {fromBot && <span className="block text-caption font-semibold">{t('Bot')}</span>}
-      {kind === 'other' ? (
+      {picture ? (
+        <>
+          <ChatPhoto storeId={storeId} chatId={chatId} message={message} />
+          {caption && <span className="mt-1 block">{caption}</span>}
+        </>
+      ) : kind === 'other' ? (
         <span className="italic">{otherLabel(body, t)}</span>
       ) : (
         <span className={cn(large && 'text-title')}>{body}</span>

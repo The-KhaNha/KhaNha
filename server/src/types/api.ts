@@ -46,6 +46,8 @@ export interface StoreWhatsAppDto {
   phoneNumberId: string | null;
   number: string | null;
   status: 'OFF' | 'PENDING' | 'LIVE';
+  /** On the platform's shared KhaNha number (P16): used while the café has no LIVE number of its own. */
+  shared: boolean;
 }
 
 /** GET /api/stores/:storeId/chats: a chat handed to the café's staff (P7-B.3b). Never the customer's number. */
@@ -75,7 +77,9 @@ export interface WhatsAppChatPreviewDto {
 }
 
 /** `tap`: a choice the customer tapped (its label); `other`: a kind shown as a label (a photo, a voice note). */
-export type WhatsAppMessageKind = 'text' | 'tap' | 'other';
+export type WhatsAppMessageKind = 'text' | 'tap' | 'other' | 'image' | 'sticker';
+/** A customer's photo or sticker (P16 PR 06): being fetched, ready at its media URL, or not shown (failed, purged). */
+export type WhatsAppMediaStatus = 'PENDING' | 'READY' | 'FAILED';
 
 /** One message of a chat in the inbox: the customer's (IN) or the café's (OUT). */
 export interface WhatsAppChatMessageDto {
@@ -88,6 +92,8 @@ export interface WhatsAppChatMessageDto {
   /** The bot's reply (OUT), kept since P16 so the café reads the whole chat. */
   fromBot: boolean;
   kind: WhatsAppMessageKind;
+  /** `image` and `sticker` only; null for every other kind. READY: GET /stores/:storeId/chats/:chatId/media/:id. */
+  mediaStatus: WhatsAppMediaStatus | null;
 }
 
 /** POST /api/me/whatsapp/link-code: the link that opens the café's chat with the code typed in. */
@@ -132,7 +138,11 @@ export interface StoreDto {
   /** The store's active cancellation policy, under the site's maximum fee; version 0 is the default (P5 PR 04). */
   cancellationPolicy: CancellationPolicyDto;
   /** The café's WhatsApp number while it is live, digits with the country code (P7-B.3a); null otherwise. */
-  whatsapp: { number: string } | null;
+  /**
+   * The café's WhatsApp (P7-B.3a; P16): the number it answers on, its chat link (on the shared KhaNha number, the link
+   * names the café), and whether it is the shared number. Null when it answers on none.
+   */
+  whatsapp: { number: string; chatUrl: string; shared: boolean } | null;
   /** Whether the café takes a note with an order (P7-B.5); a pre-order also needs its window to allow one. */
   allowOrderNotes: boolean;
   /** The café's stars from published reviews (P7.5); null while it has fewer than ratingMinCount. */
@@ -254,6 +264,8 @@ export interface ManagedStoreDto {
   supportWhatsappNumber: string | null;
   /** The store's live WhatsApp number (P7-B.3a), for its wa.me link and QR code; null unless LIVE. */
   whatsappNumber: string | null;
+  /** The café's chat link, for its printed QR code (P16); null when it answers on no number. */
+  whatsappChatUrl: string | null;
   tagline: string;
   description: string;
   imageUrl: string | null;

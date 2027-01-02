@@ -115,6 +115,7 @@ export const managed = (s: Store, over: Partial<ManagedStore> = {}): ManagedStor
   contactPhone: null,
   supportWhatsappNumber: null,
   whatsappNumber: null,
+  whatsappChatUrl: null,
   tagline: s.tagline,
   description: s.description,
   imageUrl: s.imageUrl,
