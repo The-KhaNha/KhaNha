@@ -59,10 +59,19 @@ beforeEach(() => {
 
 const el = (over: Partial<Parameters<typeof ChatThread>[0]> = {}) => (
   <MemoryRouter>
-    <ChatThread storeId="s1" chatId="c1" chat={chat()} inbox onReleased={released} {...over} />
+    <ChatThread
+      storeId="s1"
+      chatId="c1"
+      chat={chat()}
+      inbox
+      onReplied={replied}
+      onReleased={released}
+      {...over}
+    />
   </MemoryRouter>
 );
 const released = vi.fn();
+const replied = vi.fn();
 const open = (over: Partial<Parameters<typeof ChatThread>[0]> = {}) => render(el(over));
 
 describe('ChatThread', () => {
@@ -85,6 +94,8 @@ describe('ChatThread', () => {
     await waitFor(() => expect(thread.current.mutate).toHaveBeenCalled());
     const append = vi.mocked(thread.current.mutate).mock.calls[0]![0];
     expect(append({ chat: chat(), messages: [] }).messages).toEqual([sent]);
+    // The list beside the thread shows this chat's preview: it is read again.
+    expect(replied).toHaveBeenCalledTimes(1);
   });
 
   it("marks a chat the bot has, labels the bot's replies, and takes no reply there (P16)", () => {
@@ -361,6 +372,48 @@ describe('ChatThread', () => {
     expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
   });
 
+  it('does not call a removed reply a new message', () => {
+    const at = (n: number, body: string) => ({ ...message(body), createdAt: hours(-n) });
+    thread.current.data = { chat: chat(), messages: [at(3, 'hi'), at(1, 'refused reply')] };
+    const { rerender } = open();
+    const box = screen.getByTestId('chat-messages');
+    Object.defineProperties(box, {
+      scrollHeight: { value: 1000, configurable: true },
+      clientHeight: { value: 300, configurable: true },
+    });
+    box.scrollTop = 100;
+    fireEvent.scroll(box);
+    thread.current = { ...thread.current, data: { chat: chat(), messages: [at(3, 'hi')] } };
+    rerender(el());
+    expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
+  });
+
+  it('after a pause that skipped messages, offers to load what lies between', async () => {
+    const at = (n: number, body: string) => ({ ...message(body), createdAt: hours(-n) });
+    thread.current.data = { chat: chat(), messages: [at(9, 'before the pause')] };
+    const { rerender } = open();
+    const page = Array.from({ length: 200 }, (_, i) => at(2, `n${i}`));
+    thread.current = { ...thread.current, data: { chat: chat(), messages: page } };
+    rerender(el());
+    expect(screen.queryByText('before the pause')).not.toBeInTheDocument();
+    svc.fetchChatThread.mockResolvedValue({ chat: chat(), messages: [at(5, 'in between')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }));
+    expect(await screen.findByText('in between')).toBeInTheDocument();
+    expect(svc.fetchChatThread).toHaveBeenCalledWith('s1', 'c1', page[0]?.createdAt);
+  });
+
+  it('a failed earlier page that could not reach the server says so', async () => {
+    thread.current.data = {
+      chat: chat(),
+      messages: Array.from({ length: 200 }, (_, i) => message(`m${i}`)),
+    };
+    svc.fetchChatThread.mockRejectedValue(new ApiError(0, 'UNREACHABLE', 'offline'));
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }));
+    const failed = await screen.findByRole('alert');
+    expect(failed.querySelector('.lucide-wifi-off')).toBeInTheDocument();
+  });
+
   it('drops a message the server no longer has, and keeps the ones loaded earlier', async () => {
     const at = (n: number, body: string) => ({ ...message(body), createdAt: hours(-n) });
     thread.current.data = { chat: chat(), messages: [at(3, 'hi'), at(1, 'refused reply')] };
@@ -429,6 +482,7 @@ describe('ChatThread', () => {
           chatId="c1"
           inbox
           backTo="/staff/cafe/chats"
+          onReplied={replied}
           onReleased={released}
         />
         <Where />

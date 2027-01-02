@@ -89,24 +89,21 @@ export function useOrderAlert(orders: Order[] | null, storeId: string | undefine
   const start = useCallback(() => {
     const Ctor = audioContextCtor();
     if (Ctor && !ctx.current) ctx.current = new Ctor();
-    void ctx.current?.resume();
+    return ctx.current?.resume();
   }, []);
 
-  // Restored on after a reload: no gesture yet, so the first one anywhere starts the audio.
+  // Restored on after a reload: no gesture yet, so the first one anywhere starts the audio. WebKit lets audio start only
+  // while a tap is still fresh (`isActive`, not `hasBeenActive`), and a refused resume() stays pending, so the listeners
+  // stay until it resolves. `pointerup` is there because a touch's `pointerdown` does not count as a gesture.
   useEffect(() => {
     if (!on || ctx.current) return;
-    // A page reached by a tap (board to chats) has had its gesture already: the audio may start at once.
-    if (navigator.userActivation?.hasBeenActive) {
-      start();
-      return;
-    }
-    const events = ['pointerdown', 'keydown'] as const;
-    const go = () => {
-      events.forEach((e) => window.removeEventListener(e, go));
-      start();
-    };
+    const events = ['pointerdown', 'pointerup', 'keydown'] as const;
+    const stop = () => events.forEach((e) => window.removeEventListener(e, go));
+    const go = () => void start()?.then(stop);
     events.forEach((e) => window.addEventListener(e, go));
-    return () => events.forEach((e) => window.removeEventListener(e, go));
+    // A page reached by a tap (board to chats) may start at once.
+    if (navigator.userActivation?.isActive) go();
+    return stop;
   }, [on, start]);
 
   const toggle = useCallback(

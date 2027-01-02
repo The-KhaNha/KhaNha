@@ -357,7 +357,7 @@ describe('useOrderAlert', () => {
     localStorage.setItem('khanha_board_sound', '1');
     renderHook(() => useOrderAlert([], 's1')).unmount();
     Object.defineProperty(navigator, 'userActivation', {
-      value: { hasBeenActive: true },
+      value: { hasBeenActive: true, isActive: true },
       configurable: true,
     });
     const { rerender } = renderHook(({ orders }) => useOrderAlert(orders, 's1'), {
@@ -365,6 +365,37 @@ describe('useOrderAlert', () => {
     });
     rerender({ orders: [order(2)] });
     expect(tones).toHaveBeenCalledTimes(2);
+    delete (navigator as { userActivation?: unknown }).userActivation;
+  });
+
+  it('waits for a tap once the last one has gone stale, and until the audio really starts', async () => {
+    const resume = vi
+      .fn()
+      .mockReturnValueOnce(new Promise<void>(() => {})) // refused: stays pending
+      .mockResolvedValue(undefined);
+    vi.stubGlobal(
+      'AudioContext',
+      class extends FakeAudio {
+        resume = resume;
+      },
+    );
+    localStorage.setItem('khanha_board_sound', '1');
+    Object.defineProperty(navigator, 'userActivation', {
+      value: { hasBeenActive: true, isActive: false },
+      configurable: true,
+    });
+    renderHook(() => useOrderAlert([], 's1'));
+    expect(resume).not.toHaveBeenCalled();
+    const fire = async (type: string) => {
+      await act(async () => {
+        window.dispatchEvent(new Event(type));
+      });
+    };
+    await fire('pointerdown');
+    await fire('pointerup');
+    expect(resume).toHaveBeenCalledTimes(2);
+    await fire('pointerdown'); // running now: no longer listening
+    expect(resume).toHaveBeenCalledTimes(2);
     delete (navigator as { userActivation?: unknown }).userActivation;
   });
 });

@@ -123,6 +123,7 @@ export function StaffChatsPage() {
                   chat={list.chats.find((c) => c.id === chatId)}
                   inbox={inbox}
                   backTo={wide ? undefined : base}
+                  onReplied={chats.reload}
                   onReleased={() => {
                     chats.reload();
                     if (openChat.current !== chatId) return;

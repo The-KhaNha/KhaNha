@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../services/api';
@@ -127,7 +127,9 @@ describe('ChatList', () => {
     svc.fetchChats.mockRejectedValue(new ApiError(0, 'UNREACHABLE', 'offline'));
     render(el(page([chat()], 'cur_1')));
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-    fireEvent.click(await screen.findByRole('button', { name: /try again/i }));
+    const retry = await screen.findByRole('button', { name: /try again/i });
+    expect(screen.getByRole('alert').querySelector('.lucide-wifi-off')).toBeInTheDocument();
+    fireEvent.click(retry);
     expect(svc.fetchChats).toHaveBeenCalledTimes(2);
   });
 
@@ -136,6 +138,32 @@ describe('ChatList', () => {
     rerender(el(page([chat({ id: 'c2', customerName: 'New', mode: 'BOT' })])));
     expect(within(row(/Asha/)).getByText('With the bot')).toBeInTheDocument();
     expect(row(/New/)).toBeInTheDocument();
+  });
+
+  it('after a pause that skipped chats, pages again from the new first page', async () => {
+    svc.fetchChats.mockResolvedValue({ inbox: true, chats: [], nextCursor: null });
+    const { rerender } = render(el(page([chat({ lastInboundAt: hours(-9) })], 'cur_1')));
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument(),
+    );
+    const at = hours(-2);
+    // A staff chat the first page adds from long ago is no sign of overlap.
+    const added = chat({ id: 'c3', customerName: 'Ravi', lastInboundAt: hours(-20) });
+    const fresh = chat({ id: 'c2', customerName: 'New', lastInboundAt: at });
+    rerender(el(page([fresh, added], `${at}_c2`)));
+    expect(screen.queryByRole('link', { name: /Asha/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(svc.fetchChats).toHaveBeenLastCalledWith('s1', `${at}_c2`);
+  });
+
+  it('with as many staff chats as the first page adds, one missing from it keeps its mode', () => {
+    const { rerender } = render(el(page([chat()])));
+    const others = Array.from({ length: 100 }, (_, i) =>
+      chat({ id: `s${i}`, customerName: `Other ${i}` }),
+    );
+    rerender(el(page(others)));
+    expect(within(row(/Asha/)).getByText('With you')).toBeInTheDocument();
   });
 
   it('says when there are none, shows loading rows, and offers a retry when the list fails', () => {

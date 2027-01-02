@@ -17,7 +17,11 @@ import { useOrderAlert } from './useOrderAlert';
 export function StaffNewOrderNotice({ storeId, board }: { storeId: string; board: string }) {
   const t = useT();
   const { polling } = useConfig();
-  const { features } = useStoreFeatures(storeId, polling.staffBoardMs);
+  const {
+    features,
+    failed,
+    retry: retryFeatures,
+  } = useStoreFeatures(storeId, polling.staffBoardMs);
   const { orders, live, runsLoading, error, retry } = useBoardOrders(
     storeId,
     features?.order_windows === true,
@@ -32,6 +36,8 @@ export function StaffNewOrderNotice({ storeId, board }: { storeId: string; board
   useEffect(() => {
     if (orders && !boardSeen.has(storeId)) boardSeen.set(storeId, new Set(orders.map((o) => o.id)));
   }, [orders, storeId]);
+  // Without the flags nothing is watched, whatever the orders poll says.
+  const failure = failed ?? error;
   const arrived = watched ? newPlacedOrders(known, watched).length > 0 : false;
 
   return (
@@ -48,13 +54,13 @@ export function StaffNewOrderNotice({ storeId, board }: { storeId: string; board
           </ButtonLink>
         )}
       </div>
-      {error && (
+      {failure && (
         <ErrorState
           compact
           title={t("Can't check for new orders")}
-          message={error.message}
-          onRetry={retry}
-          unreachable={error.isUnreachable}
+          message={failure.message}
+          onRetry={failed ? retryFeatures : retry}
+          unreachable={failure.isUnreachable}
         />
       )}
     </>

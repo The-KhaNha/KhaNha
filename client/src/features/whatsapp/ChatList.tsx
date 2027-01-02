@@ -92,8 +92,9 @@ export function ChatList({ chats, list, base, selectedId, replace }: ChatListPro
         <ErrorState
           compact
           title={t("Chats didn't load")}
-          message={list.moreError}
+          message={list.moreError.message}
           onRetry={list.loadMore}
+          unreachable={list.moreError.unreachable}
         />
       )}
       {list.hasMore && !list.moreError && (

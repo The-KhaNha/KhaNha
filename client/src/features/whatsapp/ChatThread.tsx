@@ -32,6 +32,8 @@ interface ChatThreadProps {
   inbox: boolean;
   /** One pane (a phone): where "All chats" goes back to. */
   backTo?: string;
+  /** A reply went out: the list's preview of this chat is stale. */
+  onReplied: () => void;
   onReleased: () => void;
 }
 
@@ -39,7 +41,15 @@ interface ChatThreadProps {
  * One chat: its history with day separators, and a reply box that is off, under a notice saying why, whenever the chat
  * cannot be answered (P16, D9). Mount with `key={chatId}`: a draft never moves to another customer.
  */
-export function ChatThread({ storeId, chatId, chat, inbox, backTo, onReleased }: ChatThreadProps) {
+export function ChatThread({
+  storeId,
+  chatId,
+  chat,
+  inbox,
+  backTo,
+  onReplied,
+  onReleased,
+}: ChatThreadProps) {
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
   // The height before older messages were added above, so the reader stays on the message they were on.
@@ -69,9 +79,11 @@ export function ChatThread({ storeId, chatId, chat, inbox, backTo, onReleased }:
   const firstId = messages[0]?.id;
   const lastId = messages.at(-1)?.id;
   const [atBottom, setAtBottom] = useState(true);
-  const [seenId, setSeenId] = useState(lastId);
-  if (atBottom && seenId !== lastId) setSeenId(lastId);
-  const unseen = !atBottom && seenId !== lastId;
+  // By time, not id: a refused reply that leaves makes an older message the last one, and nothing arrived.
+  const lastAt = messages.at(-1)?.createdAt ?? '';
+  const [seenAt, setSeenAt] = useState(lastAt);
+  if (atBottom && seenAt !== lastAt) setSeenAt(lastAt);
+  const unseen = !atBottom && lastAt > seenAt;
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && atBottom) el.scrollTop = el.scrollHeight;
@@ -142,6 +154,7 @@ export function ChatThread({ storeId, chatId, chat, inbox, backTo, onReleased }:
       draftHandover.current = undefined;
       setDraft('');
       setAtBottom(true);
+      onReplied();
       // A poll may already hold the reply: the same id twice would be a duplicate React key.
       thread.mutate((previous) => ({
         ...previous,
@@ -253,8 +266,9 @@ export function ChatThread({ storeId, chatId, chat, inbox, backTo, onReleased }:
                 <ErrorState
                   compact
                   title={t("Messages didn't load")}
-                  message={earlier.earlierError}
+                  message={earlier.earlierError.message}
                   onRetry={earlier.loadEarlier}
+                  unreachable={earlier.earlierError.unreachable}
                 />
               )}
               {earlier.hasEarlier && !earlier.earlierError && (

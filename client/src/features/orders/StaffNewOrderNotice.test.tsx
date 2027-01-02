@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../services/api';
@@ -18,7 +18,12 @@ vi.mock('./useOrders', () => ({
 vi.mock('./useOrderRuns', () => ({
   useOrderRuns: () => ({ data: null, error: null, reload: () => {} }),
 }));
-vi.mock('../stores/useStores', () => ({ useStoreFeatures: () => ({ features: {} }) }));
+const settings = vi.hoisted(() => ({
+  features: {} as Record<string, boolean> | null,
+  failed: null as unknown,
+  retry: vi.fn(),
+}));
+vi.mock('../stores/useStores', () => ({ useStoreFeatures: () => settings }));
 const alerted = vi.hoisted(() => vi.fn());
 vi.mock('./useOrderAlert', () => ({ useOrderAlert: alerted }));
 
@@ -35,6 +40,8 @@ beforeEach(() => {
   boardSeen.clear();
   board.orders = null;
   board.error = null;
+  settings.features = {};
+  settings.failed = null;
 });
 
 describe('StaffNewOrderNotice', () => {
@@ -61,5 +68,16 @@ describe('StaffNewOrderNotice', () => {
     board.error = new ApiError(0, 'UNREACHABLE', 'offline');
     render(el());
     expect(screen.getByText("Can't check for new orders")).toBeInTheDocument();
+  });
+
+  it("says when it cannot read the store's settings, though the orders load, and retries them", () => {
+    settings.features = null;
+    settings.failed = new ApiError(0, 'UNREACHABLE', 'offline');
+    board.orders = [placed('o1')];
+    render(el());
+    expect(screen.getByText("Can't check for new orders")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    expect(settings.retry).toHaveBeenCalledTimes(1);
+    expect(board.retry).not.toHaveBeenCalled();
   });
 });
