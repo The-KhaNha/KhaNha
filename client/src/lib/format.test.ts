@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatAgo,
+  formatDayLabel,
   formatDayTime,
   formatPrepRange,
   formatPrice,
@@ -45,6 +46,18 @@ describe('format', () => {
     expect(
       formatDayTime('2027-03-13T18:00:00Z', afterChange, undefined, 'America/Los_Angeles'),
     ).toBe('Yesterday, 10:00 AM');
+  });
+
+  // Some ICU builds changed the en-CA date pattern: the day comparison must not read the formatted string.
+  it('labels today and yesterday whatever pattern the locale writes', () => {
+    // `format` is a getter on the prototype, which vi.spyOn's types do not allow for.
+    const proto = Intl.DateTimeFormat.prototype;
+    const original = Object.getOwnPropertyDescriptor(proto, 'format')!;
+    Object.defineProperty(proto, 'format', { configurable: true, get: () => () => '01/03/2027' });
+    const now = new Date(2027, 0, 3, 20, 0);
+    expect(formatDayLabel(new Date(2027, 0, 3, 9, 0), now)).toBe('Today');
+    expect(formatDayLabel(new Date(2027, 0, 2, 9, 0), now)).toBe('Yesterday');
+    Object.defineProperty(proto, 'format', original);
   });
 
   it('collapses an equal prep range', () => {

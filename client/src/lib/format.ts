@@ -10,7 +10,7 @@ const DATE_OPTIONS = {
   time: { hour: 'numeric', minute: '2-digit', hour12: true },
   day: { day: 'numeric', month: 'short' },
   dayYear: { day: 'numeric', month: 'short', year: 'numeric' },
-  // en-CA writes YYYY-MM-DD: the calendar day an instant falls on, for comparing days.
+  // The calendar day an instant falls on, for comparing days (read as parts by dayKey).
   ymd: { year: 'numeric', month: '2-digit', day: '2-digit' },
 } satisfies Record<string, Intl.DateTimeFormatOptions>;
 
@@ -31,6 +31,19 @@ function formatter(kind: keyof typeof DATE_OPTIONS, timeZone?: string): Intl.Dat
     formatters.set(key, made);
   }
   return made;
+}
+
+/**
+ * The YYYY-MM-DD day `date` falls on. Built from the parts, not the formatted string: the en-CA pattern has differed
+ * between ICU builds.
+ */
+function dayKey(date: Date, timeZone?: string): string {
+  const parts = Object.fromEntries(
+    formatter('ymd', timeZone)
+      .formatToParts(date)
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 /** "₹1,240" — whole rupees, Indian grouping. */
@@ -82,9 +95,8 @@ export function formatDayLabel(
   timeZone?: string,
 ): string {
   const date = typeof input === 'string' ? new Date(input) : input;
-  const ymd = formatter('ymd', timeZone);
-  const day = ymd.format(date);
-  const today = ymd.format(now);
+  const day = dayKey(date, timeZone);
+  const today = dayKey(now, timeZone);
   const [y, m, d] = today.split('-').map(Number) as [number, number, number];
   // The calendar day before today's, on UTC dates: exact across a daylight-saving change, unlike "now minus 24 h".
   const yesterday = new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
