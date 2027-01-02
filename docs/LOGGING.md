@@ -257,7 +257,7 @@ The server redacts these paths to `[Redacted]` (`REDACT_PATHS` in `server/src/ut
   logs `Phone code sent` with the user id only, never the code or the number.
   `server/test/api/whatsapp.test.ts` fails if a number, a chat id, a code or a text reaches a log line. From P7-B.3b
   also the name WhatsApp shows for a sender (`senderName`, `sender_name`); the bot logs only the event row id and
-  what it did, a staff reply only the store, the chat id and the member, and `server/test/api/whatsappChat.test.ts`
+  what it did, a staff reply only the store, the chat id, the member and `photo` (a boolean: a photo was sent), and `server/test/api/whatsappChat.test.ts`
   fails if a text or a name reaches a line.
 - Web Push (P6.3): `VAPID_PRIVATE_KEY`, and a push subscription's `endpoint` (a capability URL: whoever has it can push
   to that device) and `p256dh` (its encryption key), each at the top level and one level down

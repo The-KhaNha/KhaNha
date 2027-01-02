@@ -6,8 +6,11 @@ import { MEDIA_UPLOAD, type MediaContentType } from '../schemas/limits';
 import { IntegrationError, notFound } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { supabaseAdmin } from '../utils/supabase';
+import type { CreateUploadInput } from '../schemas/media.schema';
+import type { RequestContext } from '../types/auth';
+import * as media from './media.service';
 import type { MediaVariant } from './media.service';
-import { assertChatsReadable } from './whatsappChat.service';
+import { assertChatsReadable, openStoreChat, storeChatOf } from './whatsappChat.service';
 
 // A customer's photo or sticker in a chat (P16 PR 06, D11; docs/JOBS.md "WhatsApp"). The job fetches it from Meta while
 // its link lasts and stores it as a private media upload; the media worker re-encodes it (no metadata, so no location)
@@ -126,3 +129,49 @@ export async function chatMedia(
   if (!bytes) throw none();
   return bytes;
 }
+
+// A member's photo for a chat (P16 PR 07): a private upload under the store's folder, reachable only by the member who
+// started it; the reply (replyToChat with photoUploadId) sends it once the media worker has re-encoded it.
+const chatPhotoOwner = (storeId: string, userId: string): media.UploadOwner => ({
+  staffId: userId,
+  chatStoreId: storeId,
+});
+
+/** Starts the upload of a photo for a chat open to a reply now (the same refusals as a reply's). */
+export async function startChatPhoto(
+  storeId: string,
+  chatId: string,
+  input: CreateUploadInput,
+  ctx: RequestContext,
+) {
+  const chat = await openStoreChat(storeId, chatId);
+  return media.createUpload(storeId, input, ctx, {
+    folder: storeId,
+    filePath: (uploadId) =>
+      `/api/stores/${storeId}/chats/${chat.id}/photo-uploads/${uploadId}/file`,
+  });
+}
+
+/** Local mode's photo route, as for a store's photo. */
+export const putChatPhotoFile = (
+  storeId: string,
+  userId: string,
+  uploadId: string,
+  bytes: Buffer,
+  contentType: string | undefined,
+) => media.putLocalFile(chatPhotoOwner(storeId, userId), uploadId, bytes, contentType);
+
+/** Checks the photo that was sent and hands it to the media worker; the chat must still be this store's. */
+export async function completeChatPhoto(
+  storeId: string,
+  chatId: string,
+  uploadId: string,
+  ctx: RequestContext,
+) {
+  await storeChatOf(storeId, chatId);
+  return media.completeUpload(chatPhotoOwner(storeId, ctx.actor.id), uploadId, ctx);
+}
+
+/** The member's own chat photo upload, for the client's wait on the media worker. */
+export const chatPhotoUpload = (storeId: string, userId: string, uploadId: string) =>
+  media.getUpload(chatPhotoOwner(storeId, userId), uploadId);

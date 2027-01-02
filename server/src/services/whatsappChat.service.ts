@@ -37,6 +37,7 @@ import {
   IntegrationError,
   notFound,
   replyUnconfirmed,
+  uploadInvalid,
   whatsappNotAvailable,
 } from '../utils/errors';
 import { LIMITS } from '../schemas/limits';
@@ -47,6 +48,7 @@ import { supabaseAdmin } from '../utils/supabase';
 import { hashHandoffToken, newHandoffToken } from './cartHandoff.service';
 import { orderComplaintOpenedBy, reportOrder } from './complaint.service';
 import { isEnabled } from './flags.service';
+import { getUpload, processedJpeg } from './media.service';
 import { getStoreMenu } from './menu.service';
 import { getOrder, listOrders, pickupTokens } from './order.service';
 import { getOpenFields } from './schedule.service';
@@ -675,6 +677,41 @@ export async function chatThread(storeId: string, chatId: string, before?: strin
 }
 
 /**
+ * The checks every reply and a photo's upload slot pass (P16 PR 07): the café's number live, the chat with its staff,
+ * still under the handover the member saw (`handedOverAt`), inside WhatsApp's 24-hour window.
+ */
+export async function openChat(
+  storeId: string,
+  chat: ChatRow,
+  handedOverAt: string | undefined,
+  now = Date.now(),
+) {
+  const sender = whatsAppSender();
+  const store = await liveInbox(storeId);
+  if (
+    !sender ||
+    !store.chatOn ||
+    store.whatsapp_status !== 'LIVE' ||
+    !store.whatsapp_phone_number_id
+  )
+    throw whatsappNotAvailable();
+  if (chat.mode !== 'STAFF' || !store.whatsapp_inbox_enabled) throw chatNotInInbox();
+  if (!sameHandover(chat, handedOverAt)) throw chatHandedOverAgain();
+  if (new Date(windowClosesAt(chat)).getTime() <= now) throw chatWindowClosed();
+  return { sender, from: store.whatsapp_phone_number_id };
+}
+
+/** The store's chat, or 404 (another store's, or none). */
+export const storeChatOf = (storeId: string, chatId: string) => storeChat(storeId, chatId);
+
+/** A member's photo upload slot's checks: the chat of this store, open to a reply now. */
+export async function openStoreChat(storeId: string, chatId: string, handedOverAt?: string) {
+  const chat = await storeChat(storeId, chatId);
+  await openChat(storeId, chat, handedOverAt);
+  return chat;
+}
+
+/**
  * A member's reply, sent from the café's number. 409 CHAT_WINDOW_CLOSED once 24 hours have passed since the customer
  * last wrote (Meta takes only a paid template then); 409 WHATSAPP_NOT_AVAILABLE when the café's number is not live;
  * 409 CHAT_NOT_IN_INBOX when the chat went back to the bot or the café turned its inbox off. The reply is saved
@@ -688,13 +725,17 @@ export async function replyToChat(
   chatId: string,
   body: string,
   userId: string,
-  { clientKey = randomUUID(), handedOverAt }: { clientKey?: string; handedOverAt?: string } = {},
+  {
+    clientKey = randomUUID(),
+    handedOverAt,
+    photoUploadId,
+  }: { clientKey?: string; handedOverAt?: string; photoUploadId?: string } = {},
   now = Date.now(),
 ): Promise<WhatsAppChatMessageDto> {
   const chat = await storeChat(storeId, chatId);
   const { data: earlier } = await supabaseAdmin
     .from('whatsapp_messages')
-    .select()
+    .select('*, upload:media_uploads (status)')
     .eq('chat_id', chat.id)
     .eq('client_key', clientKey)
     .maybeSingle()
@@ -704,34 +745,50 @@ export async function replyToChat(
     if (earlier.pending) throw replyUnconfirmed();
     return toMessageDto(earlier);
   }
-  const sender = whatsAppSender();
-  const store = await liveInbox(storeId);
-  if (
-    !sender ||
-    !store.chatOn ||
-    store.whatsapp_status !== 'LIVE' ||
-    !store.whatsapp_phone_number_id
-  )
-    throw whatsappNotAvailable();
-  if (chat.mode !== 'STAFF' || !store.whatsapp_inbox_enabled) throw chatNotInInbox();
-  if (!sameHandover(chat, handedOverAt)) throw chatHandedOverAgain();
-  if (new Date(windowClosesAt(chat)).getTime() <= now) throw chatWindowClosed();
+  const { sender, from } = await openChat(storeId, chat, handedOverAt, now);
+  // A photo (P16 PR 07): the member's own upload for this store, processed, as the JPEG WhatsApp takes. Made before
+  // the reply is reserved, so a photo that is not ready reserves nothing.
+  let photo: Buffer | null = null;
+  if (photoUploadId) {
+    const upload = await getUpload({ staffId: userId, chatStoreId: storeId }, photoUploadId);
+    photo = await processedJpeg(upload);
+    if (!photo)
+      throw uploadInvalid(
+        upload.status === 'FAILED'
+          ? "That photo couldn't be used: choose another."
+          : 'The photo is still being prepared. Try again in a moment.',
+        'state',
+      );
+  }
   const { data: saved, error } = await supabaseAdmin
     .from('whatsapp_messages')
     .insert({
       chat_id: chat.id,
       store_id: storeId,
       direction: 'OUT',
-      body,
+      // A body is never empty: a photo without a caption keeps its kind, as a customer's does.
+      body: photoUploadId ? body || 'image' : body,
       sent_by: userId,
       client_key: clientKey,
       pending: true,
+      ...(photoUploadId && {
+        kind: 'image',
+        media_status: 'STORED',
+        media_upload_id: photoUploadId.toLowerCase(),
+      }),
     })
     .select()
     .single();
   // The same draft sent twice at once: the other request owns the send; this one answers with its reply.
   if (error?.code === '23505')
-    return replyToChat(storeId, chatId, body, userId, { clientKey, handedOverAt }, now);
+    return replyToChat(
+      storeId,
+      chatId,
+      body,
+      userId,
+      { clientKey, handedOverAt, photoUploadId },
+      now,
+    );
   if (error) throw error;
   // Checked again now the reply is reserved: a release and a new handover between the first read and the insert keep
   // it from going out under the new one. One after this point meets a send already under way.
@@ -751,8 +808,16 @@ export async function replyToChat(
     await unreserve();
     throw reserved.mode !== 'STAFF' ? chatNotInInbox() : chatHandedOverAgain();
   }
+  // A photo goes up to Meta first: an upload reaches nobody, so any failure of it frees the draft for another send.
+  let mediaId: string | undefined;
+  if (photo)
+    mediaId = await sender.uploadMedia(from, photo, 'image/jpeg').catch(async (err: unknown) => {
+      await unreserve();
+      throw err;
+    });
   try {
-    await sender.sendText(store.whatsapp_phone_number_id, chat.wa_id, body);
+    if (mediaId) await sender.sendImage(from, chat.wa_id, mediaId, body || undefined);
+    else await sender.sendText(from, chat.wa_id, body);
   } catch (err) {
     // A timeout or a lost answer may have reached the customer: the reply stays pending (shown "not confirmed") and
     // its key is never sent again. Only Meta's definite refusal frees the draft for another send.
@@ -766,7 +831,11 @@ export async function replyToChat(
     throw err;
   }
   await confirmReply(saved.id, now);
-  return toMessageDto({ ...saved, pending: false });
+  return toMessageDto({
+    ...saved,
+    pending: false,
+    upload: photoUploadId ? { status: 'PROCESSED' } : null,
+  });
 }
 
 /** The store's inbox as it is now (not the cached store): a send or a read obeys the café's switch at once. */

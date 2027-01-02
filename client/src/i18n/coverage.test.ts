@@ -158,6 +158,7 @@ const DONE: string[] = [
   '/src/features/whatsapp/ChatBubble.tsx',
   '/src/features/whatsapp/ChatList.tsx',
   '/src/features/whatsapp/ChatPhoto.tsx',
+  '/src/features/whatsapp/ChatPhotoPicker.tsx',
   '/src/features/whatsapp/chatRules.ts',
   '/src/features/whatsapp/ChatThread.tsx',
   '/src/features/whatsapp/useChats.ts',

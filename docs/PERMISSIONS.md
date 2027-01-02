@@ -327,11 +327,12 @@ links the chat only when the account's phone is already verified and is the numb
 link links nobody.
 
 `chat.reply` (STAFF, MANAGER, OWNER; P7-B.3b) guards the store's WhatsApp inbox, `/api/stores/:storeId/chats` and its
-messages, photos, reply and release ([API.md](API.md#whatsapp)): whoever is at the counter reads every chat of the store, the
+messages, photos, photo uploads, reply and release ([API.md](API.md#whatsapp)): whoever is at the counter reads every chat of the store, the
 bot's too, and answers those handed over. ADMIN has no store power
 here either. A customer's number and WhatsApp id never reach a browser, staff included. A
 customer's photo or sticker is a private upload, read only through the chat's media route by these members, of their own
-store and while the inbox is on; there is no public URL, and ADMIN's support view has no chats and so no photos. The café's own WhatsApp
+store and while the inbox is on; there is no public URL, and ADMIN's support view has no chats and so no photos. A photo a member uploads to send
+is private too, and only the member who started the upload can read, complete or send it, at that store. The café's own WhatsApp
 number is `store.profile` and the inbox switch `settings.edit` (MANAGER, OWNER).
 
 ## Server

@@ -1,5 +1,6 @@
 // Local only: photos and stickers customers send (P16 PR 06, D11). Fetched from Meta by the worker, stored as a private
 // upload the media worker re-encodes without metadata, shown only to that café's staff, and let go with the message.
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
@@ -11,6 +12,7 @@ import {
   as,
   customer,
   handedOver,
+  staffChat,
   log,
   numberId,
   sender,
@@ -252,5 +254,131 @@ describe('photos from customers', () => {
     }
     const row = await pictureOf((await chatOf('a', from)).id);
     expect(row.media_status).toBe('FAILED');
+  });
+});
+
+describe('photos from the café', () => {
+  const jpeg = () =>
+    sharp({ create: { width: 8, height: 8, channels: 3, background: '#c33' } })
+      .jpeg()
+      .toBuffer();
+  const uploads = (chatId: string) => `/api/stores/${store.a}/chats/${chatId}/photo-uploads`;
+  /** Starts, sends and completes one photo for a chat as `user`; the upload id. */
+  async function uploaded(chatId: string, user = staffA) {
+    const bytes = await jpeg();
+    const started = await request(server)
+      .post(uploads(chatId))
+      .set(as(user))
+      .send({ contentType: 'image/jpeg', byteSize: bytes.length })
+      .expect(201);
+    const { uploadId } = started.body as { uploadId: string };
+    await request(server)
+      .put(`${uploads(chatId)}/${uploadId}/file`)
+      .set(as(user))
+      .set('Content-Type', 'image/jpeg')
+      .send(bytes)
+      .expect(204);
+    await request(server)
+      .post(`${uploads(chatId)}/${uploadId}/complete`)
+      .set(as(user))
+      .send()
+      .expect(200);
+    return uploadId;
+  }
+  const reply = (chatId: string, body: object, user = staffA) =>
+    request(server)
+      .post(`/api/stores/${store.a}/chats/${chatId}/messages`)
+      .set(as(user))
+      .send(body);
+
+  it('sends a photo the staff uploaded, with its caption, once it is re-encoded', async () => {
+    const { chat } = await handedOver();
+    const uploadId = await uploaded(chat.id);
+    // Not yet re-encoded: nothing is reserved or sent.
+    const early = await reply(chat.id, { photoUploadId: uploadId, body: 'Your tea' });
+    expectError(early, 400, 'UPLOAD_INVALID');
+    await processUpload(uploadId);
+    const before = app.fake.sent.length;
+    const res = await reply(chat.id, { photoUploadId: uploadId, body: 'Your tea' });
+    expect(res.status).toBe(201);
+    expect(res.body.message).toMatchObject({
+      direction: 'OUT',
+      kind: 'image',
+      body: 'Your tea',
+      mediaStatus: 'READY',
+      pending: false,
+    });
+    const sent = app.fake.sent.slice(before);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      kind: 'image',
+      to: chat.wa_id,
+      image: { caption: 'Your tea' },
+    });
+    // The thread shows it to the staff, served as any chat photo.
+    const bytes = await request(server)
+      .get(mediaUrl(store.a, chat.id, res.body.message.id as string))
+      .set(as(staffA));
+    expect(bytes.status).toBe(200);
+  });
+
+  it('takes a photo without a caption, and never another member’s upload', async () => {
+    const { chat } = await handedOver();
+    const uploadId = await uploaded(chat.id);
+    await processUpload(uploadId);
+    // Someone else at another café cannot reach the upload; their own store's chat route refuses them first.
+    const across = await reply(chat.id, { photoUploadId: uploadId }, staffB);
+    expect([403, 404]).toContain(across.status);
+    const res = await reply(chat.id, { photoUploadId: uploadId });
+    expect(res.status).toBe(201);
+    expect(res.body.message).toMatchObject({ kind: 'image', body: 'image' });
+  });
+
+  it('frees the draft when the upload to Meta fails: nothing reached the customer', async () => {
+    const { chat } = await handedOver();
+    const uploadId = await uploaded(chat.id);
+    await processUpload(uploadId);
+    const clientKey = randomUUID();
+    app.fake.answer = () =>
+      new app.IntegrationError('whatsapp', 'media', true, { cause: new Error('timeout') });
+    try {
+      const failed = await reply(chat.id, { photoUploadId: uploadId, clientKey });
+      expect(failed.status).toBeGreaterThanOrEqual(500);
+    } finally {
+      app.fake.answer = () => null;
+    }
+    // Not "unconfirmed": the same draft goes out on the next try.
+    const res = await reply(chat.id, { photoUploadId: uploadId, clientKey });
+    expect(res.status).toBe(201);
+    expect(res.body.message).toMatchObject({ kind: 'image', pending: false });
+  });
+
+  it('gives no upload slot for a chat that cannot be answered', async () => {
+    const bot = sender();
+    await request(server)
+      .post('/api/fake-whatsapp/inbound')
+      .send({ phoneNumberId: numberId.a, from: bot, text: 'hi' })
+      .expect(200);
+    for (let events = await drain(); events.length > 0; events = await drain())
+      for (const event of events) await runWhatsApp(event, 1);
+    const withBot = await chatOf('a', bot);
+    const slot = (chatId: string) =>
+      request(server)
+        .post(uploads(chatId))
+        .set(as(staffA))
+        .send({ contentType: 'image/jpeg', byteSize: 100 });
+    expectError(await slot(withBot.id), 409, 'CHAT_NOT_IN_INBOX');
+    const { chat: closed } = await staffChat(25);
+    expectError(await slot(closed.id), 409, 'CHAT_WINDOW_CLOSED');
+  });
+
+  it('refuses a reply with neither words nor a photo, and a caption past 1024', async () => {
+    const { chat } = await handedOver();
+    expectError(await reply(chat.id, { body: '   ' }), 400, 'VALIDATION_ERROR');
+    expectError(
+      await reply(chat.id, { photoUploadId: randomUUID(), body: 'x'.repeat(1025) }),
+      400,
+      'VALIDATION_ERROR',
+    );
   });
 });

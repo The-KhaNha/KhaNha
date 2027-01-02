@@ -13,13 +13,17 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { ApiError } from '../../services/api';
 import { releaseChat, sendChatReply } from '../../services/whatsapp';
 import type { WhatsAppChat } from '../../types/api';
+import { usePhotoUpload } from '../manage/usePhotoUpload';
 import { ChatBubble } from './ChatBubble';
+import { ChatPhotoPicker } from './ChatPhotoPicker';
 import { ChatStatePill } from './ChatList';
 import { WINDOW_TICK_MS, chatName, chatState, windowClosed } from './chatRules';
 import { useThreadMessages } from './useChats';
 
 /** WhatsApp allows 4096 characters in one text (the server's INBOUND_TEXT_MAX). */
 const REPLY_MAX = 4096;
+/** Meta's longest caption on a photo (the server's PHOTO_CAPTION_MAX). */
+const PHOTO_CAPTION_MAX = 1024;
 /** This close to the end (px) counts as reading the newest messages. */
 const BOTTOM_SLACK = 80;
 
@@ -71,7 +75,12 @@ export function ChatThread({
   const draftHandover = useRef<string | null | undefined>(undefined);
   // The key of the draft being sent: kept across a retry of the same text, so a reply whose answer was lost is never
   // sent twice; a new text is a new reply.
-  const sending = useRef<{ body: string; key: string } | null>(null);
+  const sending = useRef<{ body: string; photo: string | null; key: string } | null>(null);
+  // A photo to send with the reply (P16 PR 07): uploaded and re-encoded first, then sent with the words as its caption.
+  const photo = usePhotoUpload(storeId, undefined, chatId);
+  const photoId = photo.status === 'ready' ? photo.uploadId : null;
+  const photoBusy =
+    photo.status !== 'idle' && photo.status !== 'ready' && photo.status !== 'failed';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -131,9 +140,10 @@ export function ChatThread({
   function send(event: FormEvent) {
     event.preventDefault();
     const body = draft.trim();
-    if (!body || busy || !current || notice !== null) return;
+    if ((!body && !photoId) || photoBusy || busy || !current || notice !== null) return;
     void act(async () => {
-      if (sending.current?.body !== body) sending.current = { body, key: randomUuid() };
+      if (sending.current?.body !== body || sending.current.photo !== photoId)
+        sending.current = { body, photo: photoId, key: randomUuid() };
       // Bound before the request, so a failed send keeps it: only the 409 lets the next send adopt a newer handover.
       if (draftHandover.current === undefined) draftHandover.current = current.handedOverAt;
       const message = await sendChatReply(
@@ -142,6 +152,7 @@ export function ChatThread({
         body,
         sending.current.key,
         draftHandover.current,
+        ...(photoId ? [photoId] : []),
       ).catch((err: unknown) => {
         // Meta never answered that send: the thread shows it "not confirmed", and sending again is the member's call.
         if (err instanceof ApiError && err.code === 'REPLY_UNCONFIRMED') {
@@ -153,6 +164,7 @@ export function ChatThread({
       sending.current = null;
       draftHandover.current = undefined;
       setDraft('');
+      photo.cancel();
       setAtBottom(true);
       onReplied();
       // A poll may already hold the reply: the same id twice would be a duplicate React key.
@@ -314,11 +326,12 @@ export function ChatThread({
             {notice}
           </p>
         )}
+        <ChatPhotoPicker photo={photo} disabled={busy || notice !== null} />
         <Textarea
-          label={t('Reply')}
+          label={photo.status === 'idle' ? t('Reply') : t('Caption')}
           rows={2}
           value={draft}
-          maxLength={REPLY_MAX}
+          maxLength={photo.status === 'idle' ? REPLY_MAX : PHOTO_CAPTION_MAX}
           disabled={busy || notice !== null}
           onChange={(e) => {
             if (draft === '') draftHandover.current = current?.handedOverAt;
@@ -330,7 +343,11 @@ export function ChatThread({
             {t(error)}
           </p>
         )}
-        <Button type="submit" loading={busy} disabled={notice !== null || draft.trim() === ''}>
+        <Button
+          type="submit"
+          loading={busy}
+          disabled={notice !== null || photoBusy || (draft.trim() === '' && !photoId)}
+        >
           {t('Send')}
         </Button>
       </form>

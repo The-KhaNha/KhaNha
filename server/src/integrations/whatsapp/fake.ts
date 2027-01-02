@@ -6,11 +6,13 @@ export interface FakeWhatsAppSender extends WhatsAppSender {
   sent: {
     from: string;
     to: string;
-    kind: 'text' | 'interactive' | 'template' | 'contact';
+    kind: 'text' | 'interactive' | 'template' | 'contact' | 'image';
     text?: string;
     interactive?: Record<string, unknown>;
     template?: TemplateMessage;
     contact?: { name: string; phone: string };
+    /** A photo's media id (what uploadMedia answered) and caption. */
+    image?: { mediaId: string; caption?: string };
   }[];
   /** How it answers: a message id unless a test says otherwise (an error to throw). */
   answer: () => Error | null;
@@ -32,6 +34,12 @@ export function fakeWhatsAppSender(): FakeWhatsAppSender {
     sent: [],
     answer: () => null,
     downloads: [],
+    uploadMedia: () => {
+      const failure = fake.answer();
+      return failure ? Promise.reject(failure) : Promise.resolve(`media.fake.${randomUUID()}`);
+    },
+    sendImage: (from, to, mediaId, caption) =>
+      record({ from, to, kind: 'image', image: { mediaId, caption } }),
     downloadMedia: (mediaId) => {
       const failure = fake.answer();
       if (failure) return Promise.reject(failure);

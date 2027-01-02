@@ -1114,7 +1114,8 @@ the jobs side is [JOBS.md](JOBS.md#whatsapp), the routes [API.md](API.md#whatsap
 **History (P16).** Every turn saves its messages in the turn's own transaction: the customer's (a tap as the label
 they saw) and the bot's replies. The café reads every chat, whatever its mode, and replies only to one handed to it
 ([SCHEMA.md](SCHEMA.md#whatsapp_messages)). A customer's photo or sticker is fetched after the turn into a private upload
-and shown in the thread ([JOBS.md](JOBS.md#whatsapp)). Kept 90 days. Not kept: `LINK` and `STOP` and their answers, which the
+and shown in the thread ([JOBS.md](JOBS.md#whatsapp)). A member can send a photo too: a private upload,
+re-encoded, then sent as JPEG ([API.md](API.md#whatsapp)). Kept 90 days. Not kept: `LINK` and `STOP` and their answers, which the
 worker handles before the bot's turn. The list's first page also carries the chats the staff have (up to 100; each goes
 back to the bot after 24 hours), so one waiting for an answer never falls past a page of newer bot chats.
 

@@ -25,9 +25,10 @@ const REQUEST_ID = /^[\w.-]{1,64}$/;
 /** Largest JSON body accepted (docs/API.md "Headers and limits"); the web image's nginx enforces the same. */
 export const JSON_BODY_LIMIT_BYTES = 100 * 1024;
 
-// The local-mode photo upload routes under /api (store.routes MEDIA_FILE_ROUTE, complaint.routes).
+// The local-mode photo upload routes under /api (store.routes MEDIA_FILE_ROUTE and CHAT_PHOTO_FILE_ROUTE,
+// complaint.routes).
 const MEDIA_FILE_PATH =
-  /^\/(stores\/[^/]+\/media\/uploads|complaints\/[^/]+\/photo-uploads)\/[^/]+\/file\/?$/i;
+  /^\/(stores\/[^/]+\/media\/uploads|stores\/[^/]+\/chats\/[^/]+\/photo-uploads|complaints\/[^/]+\/photo-uploads)\/[^/]+\/file\/?$/i;
 
 /** Meta's delivery to the WhatsApp webhook, seen from a middleware mounted at /api. */
 const isWhatsAppWebhook = (req: express.Request) =>

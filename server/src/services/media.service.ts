@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 import { mediaStore } from '../integrations/media';
 import type { UploadTarget } from '../integrations/media/port';
-import { MEDIA_UPLOAD, type MediaContentType } from '../schemas/limits';
+import { MEDIA_UPLOAD, MEDIA_VARIANTS, type MediaContentType } from '../schemas/limits';
 import type { CreateUploadInput } from '../schemas/media.schema';
 import type { RequestContext } from '../types/auth';
 import type { Tables } from '../types/database';
@@ -25,20 +26,39 @@ const SIGNATURES: Record<MediaContentType, (bytes: Buffer) => boolean> = {
 export const looksLike = (contentType: string, bytes: Buffer): boolean =>
   contentType in SIGNATURES && SIGNATURES[contentType as MediaContentType](bytes);
 
-/** Whose upload it is: a store's public one, or a customer's private one for their complaint. */
-export type UploadOwner = { storeId: string } | { customerId: string; complaintId: string };
+/**
+ * Whose upload it is: a store's public one, a customer's private one for their complaint, or a staff member's private
+ * photo for a chat at their store (P16 PR 07).
+ */
+export type UploadOwner =
+  | { storeId: string }
+  | { customerId: string; complaintId: string }
+  | { staffId: string; chatStoreId: string };
+
+/** The rows an owner may reach: its visibility, and for a private one who started it and under which folder. */
+function ownedBy<
+  Q extends {
+    eq(column: string, value: string): Q;
+    like(column: string, pattern: string): Q;
+  },
+>(query: Q, owner: UploadOwner): Q {
+  if ('storeId' in owner) return query.eq('visibility', 'PUBLIC').eq('store_id', owner.storeId);
+  const [createdBy, folder] =
+    'chatStoreId' in owner
+      ? [owner.staffId, owner.chatStoreId]
+      : [owner.customerId, owner.complaintId];
+  return query
+    .eq('visibility', 'PRIVATE')
+    .eq('created_by', createdBy)
+    .like('original_key', `private/${folder}/%`);
+}
 
 /** One of this owner's uploads; anyone else's, an unknown or a malformed id is 404. */
 export async function getUpload(owner: UploadOwner, uploadId: string): Promise<MediaUploadRow> {
   if (!isUuid(uploadId)) throw notFound('Upload not found.');
-  const query = supabaseAdmin.from('media_uploads').select('*').eq('id', uploadId.toLowerCase());
-  const { data } = await (
-    'storeId' in owner
-      ? query.eq('visibility', 'PUBLIC').eq('store_id', owner.storeId)
-      : query
-          .eq('visibility', 'PRIVATE')
-          .eq('created_by', owner.customerId)
-          .like('original_key', `private/${owner.complaintId}/%`)
+  const { data } = await ownedBy(
+    supabaseAdmin.from('media_uploads').select('*').eq('id', uploadId.toLowerCase()),
+    owner,
   )
     .maybeSingle()
     .throwOnError();
@@ -52,17 +72,12 @@ export async function getUpload(owner: UploadOwner, uploadId: string): Promise<M
  * whether their bytes decode (security scan 27 December 2026, F7).
  */
 export async function uploadsStartedSince(owner: UploadOwner, since: Date): Promise<number> {
-  const query = supabaseAdmin
-    .from('media_uploads')
-    .select('id', { count: 'exact', head: true })
-    .gte('created_at', since.toISOString());
-  const { count } = await (
-    'storeId' in owner
-      ? query.eq('visibility', 'PUBLIC').eq('store_id', owner.storeId)
-      : query
-          .eq('visibility', 'PRIVATE')
-          .eq('created_by', owner.customerId)
-          .like('original_key', `private/${owner.complaintId}/%`)
+  const { count } = await ownedBy(
+    supabaseAdmin
+      .from('media_uploads')
+      .select('id', { count: 'exact', head: true })
+      .gte('created_at', since.toISOString()),
+    owner,
   ).throwOnError();
   return count ?? 0;
 }
@@ -76,18 +91,17 @@ export async function createUpload(
   storeId: string,
   input: CreateUploadInput,
   ctx: RequestContext,
-  complaintId?: string,
+  /** A private photo: the folder under `private/` (a complaint's id, or the store's for a chat) and its local route. */
+  privateTo?: { folder: string; filePath: (uploadId: string) => string },
 ): Promise<{ uploadId: string; upload: UploadTarget }> {
   const id = randomUUID();
-  const folder = complaintId ? `private/${complaintId}` : `stores/${storeId}`;
+  const folder = privateTo ? `private/${privateTo.folder}` : `stores/${storeId}`;
   const key = `${folder}/uploads/${id}.${MEDIA_UPLOAD.types[input.contentType]}`;
   const upload = await mediaStore().createUpload(
     key,
     input.contentType,
     input.byteSize,
-    complaintId
-      ? `/api/complaints/${complaintId}/photo-uploads/${id}/file`
-      : `/api/stores/${storeId}/media/uploads/${id}/file`,
+    privateTo ? privateTo.filePath(id) : `/api/stores/${storeId}/media/uploads/${id}/file`,
   );
   await supabaseAdmin
     .from('media_uploads')
@@ -95,7 +109,7 @@ export async function createUpload(
       id,
       store_id: storeId,
       created_by: ctx.actor.id,
-      visibility: complaintId ? 'PRIVATE' : 'PUBLIC',
+      visibility: privateTo ? 'PRIVATE' : 'PUBLIC',
       original_key: key,
       content_type: input.contentType,
       byte_size: input.byteSize,
@@ -187,6 +201,17 @@ export async function completeUpload(
 
 /** One variant the pipeline wrote: its key and its real size. */
 export type MediaVariant = { width: number; height: number; key: string };
+
+/**
+ * A processed private photo as a JPEG, for a provider that takes no WebP (WhatsApp's photo messages, P16 PR 07): its
+ * re-encoded variant (no metadata), converted. Null while it is not processed, or its bytes are gone.
+ */
+export async function processedJpeg(row: MediaUploadRow): Promise<Buffer | null> {
+  const [variant] =
+    ((row.status === 'PROCESSED' ? row.variants : null) as MediaVariant[] | null) ?? [];
+  const bytes = variant ? await mediaStore().read(variant.key) : null;
+  return bytes && (await sharp(bytes).jpeg({ quality: MEDIA_VARIANTS.webpQuality }).toBuffer());
+}
 
 /** The worker's read of an upload, by id alone (the event names it); null once it is gone. */
 export async function getUploadForJob(uploadId: string): Promise<MediaUploadRow | null> {

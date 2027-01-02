@@ -32,6 +32,10 @@ export interface WhatsAppSender {
    * (not retryable) a file over `maxBytes`. Throws an IntegrationError like a send.
    */
   downloadMedia(mediaId: string, maxBytes: number): Promise<{ bytes: Buffer; mime: string }>;
+  /** A staff photo for a chat (P16 PR 07): uploaded to Meta from the café's number, its media id back. JPEG or PNG. */
+  uploadMedia(from: string, bytes: Buffer, mime: 'image/jpeg' | 'image/png'): Promise<string>;
+  /** Sends an uploaded photo (`mediaId`) with an optional caption; resolves Meta's message id, as sendText does. */
+  sendImage(from: string, to: string, mediaId: string, caption?: string): Promise<string>;
 }
 
 /**

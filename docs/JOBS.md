@@ -345,7 +345,7 @@ removes a variant first checks that nothing still points at it (the sweep, PR 10
 `sharp` runs with its cache off and one thread, one photo at a time: the production host has 1 GB. The test drives a
 6000×6000 photo through it under a 400 MB peak.
 
-A `PRIVATE` upload (a complaint's photo, or a customer's photo or sticker from a [chat](#whatsapp)) becomes one WebP at
+A `PRIVATE` upload (a complaint's photo, a customer's photo or sticker from a [chat](#whatsapp), or a photo a member uploads to send in one) becomes one WebP at
 most 1200 px wide at `private/<complaint or store id>/variants/<upload id>.webp`: named
 by the upload, so no other upload shares it. It loses its metadata like every other, a phone's location included. The sweep keeps it
 until 90 days after its complaint closed (a chat's while its

@@ -21,6 +21,19 @@ const thread = vi.hoisted(() => ({
   },
 }));
 vi.mock('../../lib/useResource', () => ({ useResource: () => thread.current }));
+// The reply box's photo (P16 PR 07): its upload is usePhotoUpload's, tested with it; here only its state matters.
+const photo = vi.hoisted(() => ({
+  current: {
+    status: 'idle' as string,
+    preview: null as string | null,
+    uploadId: null as string | null,
+    error: null as string | null,
+    upload: vi.fn(),
+    cancel: vi.fn(),
+    retry: vi.fn(),
+  },
+}));
+vi.mock('../manage/usePhotoUpload', () => ({ usePhotoUpload: () => photo.current }));
 const { ChatThread } = await import('./ChatThread');
 
 const hours = (n: number) => new Date(Date.now() + n * 60 * 60 * 1000).toISOString();
@@ -491,5 +504,53 @@ describe('ChatThread', () => {
     );
     fireEvent.click(screen.getByRole('link', { name: 'All chats' }));
     expect(screen.getByText(path)).toBeInTheDocument();
+  });
+
+  describe('a photo in the reply', () => {
+    const idle = { ...photo.current };
+    beforeEach(() => {
+      photo.current = { ...idle, upload: vi.fn(), cancel: vi.fn(), retry: vi.fn() };
+    });
+
+    it('sends a ready photo with no words, then clears it', async () => {
+      photo.current = { ...photo.current, status: 'ready', preview: 'blob:p', uploadId: 'u1' };
+      svc.sendChatReply.mockResolvedValue({ ...message('image', 'OUT'), kind: 'image' });
+      open();
+      expect(screen.getByLabelText('Caption')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() =>
+        expect(svc.sendChatReply).toHaveBeenCalledWith(
+          's1',
+          'c1',
+          '',
+          expect.any(String),
+          expect.anything(),
+          'u1',
+        ),
+      );
+      expect(photo.current.cancel).toHaveBeenCalled();
+    });
+
+    it('holds Send while the photo is still going up, words or not', () => {
+      photo.current = { ...photo.current, status: 'sending', preview: 'blob:p' };
+      open();
+      fireEvent.change(screen.getByLabelText('Caption'), { target: { value: 'Here' } });
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      expect(screen.getByRole('status')).toHaveTextContent('Sending the photo…');
+    });
+
+    it('offers a retry when the photo failed, and a way to take it off', () => {
+      photo.current = { ...photo.current, status: 'failed', error: 'It broke.' };
+      open();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(photo.current.retry).toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Remove the photo' }));
+      expect(photo.current.cancel).toHaveBeenCalled();
+    });
+
+    it('offers a photo on a chat that can be answered', () => {
+      open();
+      expect(screen.getByRole('button', { name: 'Add a photo' })).toBeInTheDocument();
+    });
   });
 });

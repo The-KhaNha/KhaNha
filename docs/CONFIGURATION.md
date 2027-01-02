@@ -298,7 +298,8 @@ reply to a wrong code names it. Server only, so no parity test.
 The WhatsApp chat (P7-B.3b/3c), server only: `LIST_ITEMS_PER_MESSAGE` (9, `domain/whatsappBot.ts`: rows in one list
 message before "More"; Meta allows 10), `CHAT_WINDOW_HOURS` (24, `services/whatsappChat.service.ts`: Meta's customer
 service window, after which a staff reply is refused; also `hand_back_chats`' 24 hours in SQL), and the inbox's 100
-chats and 200 messages a page. Chat messages are kept 90 days (`purge_whatsapp_messages`). A customer's photo still on its way after an hour reads as failed (`MEDIA_WAIT_MS`, `whatsappChat.service.ts`). `CART_HANDOFF_MINUTES` (30,
+chats and 200 messages a page. `PHOTO_CAPTION_MAX` (1024, `schemas/whatsapp.schema.ts`: Meta's longest photo caption; the client's copy is in
+`features/whatsapp/ChatThread.tsx`). Chat messages are kept 90 days (`purge_whatsapp_messages`). A customer's photo still on its way after an hour reads as failed (`MEDIA_WAIT_MS`, `whatsappChat.service.ts`). `CART_HANDOFF_MINUTES` (30,
 `domain/whatsappBot.ts`): how long a "Review and pay" link opens its cart. The client compares the
 window with `windowClosesAt` from the server, so it has no copy. Store settings of the chat:
 `support_whatsapp_number` (Manage → Profile, `store.profile`, empty) and `whatsapp_inbox_enabled` (Manage → Settings,

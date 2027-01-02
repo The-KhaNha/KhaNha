@@ -154,8 +154,35 @@ export function metaWhatsAppSender(accessToken: string): WhatsAppSender {
     return { bytes, mime };
   }
 
+  async function uploadMedia(from: string, bytes: Buffer, mime: 'image/jpeg' | 'image/png') {
+    const form = new FormData();
+    form.append('messaging_product', 'whatsapp');
+    form.append('type', mime);
+    form.append('file', new Blob([new Uint8Array(bytes)], { type: mime }), 'photo');
+    let res: Response;
+    let body: { id?: unknown; error?: { code?: number } };
+    try {
+      res = await fetch(`${GRAPH_URL}/${encodeURIComponent(from)}/media`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: form,
+        redirect: 'error',
+        signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      });
+      body = (await res.json().catch(() => ({}))) as typeof body;
+    } catch (err) {
+      // Nothing is sent to the customer by an upload: a retry costs only a second upload.
+      throw new IntegrationError('whatsapp', 'media', true, { cause: err });
+    }
+    if (res.ok && typeof body.id === 'string') return body.id;
+    throw mediaFailure(res.status, body.error?.code);
+  }
+
   return {
     downloadMedia,
+    uploadMedia,
+    sendImage: (from, to, mediaId, caption) =>
+      send(from, to, { type: 'image', image: { id: mediaId, ...(caption && { caption }) } }),
     sendText: (from, to, text) => send(from, to, { type: 'text', text: { body: text } }),
     sendInteractive: (from, to, interactive) =>
       send(from, to, { type: 'interactive', interactive }),
