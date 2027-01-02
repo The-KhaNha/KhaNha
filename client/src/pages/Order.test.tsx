@@ -89,6 +89,7 @@ vi.mock('../features/config/useConfig', async (importOriginal) => {
 });
 const { OrderPage } = await import('./Order');
 const { useAuthStore } = await import('../features/auth/authStore');
+const { answeredSuggestions } = await import('../features/stores/favouriteMemory');
 
 const page = () => (
   <MemoryRouter>
@@ -313,6 +314,46 @@ describe('OrderPage: suggesting My restaurants', () => {
     render(page());
     await read();
     expect(question()).toBeNull();
+  });
+
+  it('keeps the card and focus on Add until the server answers, then focuses the confirmation', async () => {
+    let refuse = () => {};
+    let accept = () => {};
+    favourites.addFavouriteStore
+      .mockImplementationOnce(
+        () => new Promise<void>((_, reject) => (refuse = () => reject(new Error('no')))),
+      )
+      .mockImplementationOnce(() => new Promise<void>((resolve) => (accept = () => resolve())));
+    render(page());
+    const add = await screen.findByRole('button', { name: 'Add' });
+    add.focus();
+    fireEvent.click(add);
+    fireEvent.click(add);
+    await read();
+    expect(add).toHaveFocus();
+    expect(add).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Not now' })).toBeDisabled();
+    expect(favourites.addFavouriteStore).toHaveBeenCalledTimes(1);
+    await act(async () => refuse());
+    expect(screen.getByText('Something went wrong.')).toBeInTheDocument();
+    expect(add).toHaveFocus();
+    fireEvent.click(add);
+    await act(async () => accept());
+    expect(question()).toBeNull();
+    expect(screen.getByText('Campus Cafe added to My restaurants')).toHaveFocus();
+  });
+
+  it('writes nothing to this device when the session ended while adding', async () => {
+    let accept = () => {};
+    favourites.addFavouriteStore.mockImplementation(
+      () => new Promise<void>((resolve) => (accept = () => resolve())),
+    );
+    render(page());
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    act(() => useAuthStore.getState().clearSession());
+    await act(async () => accept());
+    expect(answeredSuggestions()).toEqual([]);
+    expect(screen.queryByText('Campus Cafe added to My restaurants')).toBeNull();
   });
 
   it('remembers "Not now" for the store on this device', async () => {

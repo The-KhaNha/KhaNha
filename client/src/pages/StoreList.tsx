@@ -71,23 +71,30 @@ function StoreList() {
   // Held here, not in the row: the row moves when My restaurants appears, and must not forget a denial or an ask.
   const geo = useGeolocation();
   // Where focus goes once the control that was pressed is gone: Near you's heading, or the first card Show all drew.
+  // With no Near you section (every café in reach is kept, or none is in reach): My restaurants or the row's message.
   // A ref, not state: the press itself re-renders (the position or Show all changes), and the effect after it focuses.
   const focusAfter = useRef<'near' | 'more' | null>(null);
   const nearHeading = useRef<HTMLHeadingElement>(null);
   const mineList = useRef<HTMLUListElement>(null);
+  const mineHeading = useRef<HTMLHeadingElement>(null);
+  const nearBox = useRef<HTMLDivElement>(null);
+  const noneInReach = !!near && rankStores(stores ?? [], near).length === 0;
   useEffect(() => {
-    if (focusAfter.current === 'near') nearHeading.current?.focus();
+    if (focusAfter.current === 'near')
+      (nearHeading.current ?? (noneInReach ? nearBox.current : mineHeading.current))?.focus();
     if (focusAfter.current === 'more') mineList.current?.querySelectorAll('a')[MINE_SHOWN]?.focus();
     focusAfter.current = null;
   });
   const nearRow = !!features.discovery && !matches && (stores ?? []).some((s) => s.location) && (
-    <NearYouRow
-      geo={geo}
-      radiusKm={discovery.radiusKm}
-      // All stores, favourites too: a kept café in reach is in reach, though it is drawn in My restaurants.
-      empty={!!near && rankStores(stores ?? [], near).length === 0}
-      onLocated={() => (focusAfter.current = 'near')}
-    />
+    <div ref={nearBox} tabIndex={-1} className="focus:outline-none">
+      <NearYouRow
+        geo={geo}
+        radiusKm={discovery.radiusKm}
+        // All stores, favourites too: a kept café in reach is in reach, though it is drawn in My restaurants.
+        empty={noneInReach}
+        onLocated={() => (focusAfter.current = 'near')}
+      />
+    </div>
   );
   const leading = sections.some((section) => section.kind !== 'area');
   const mineCount = sections[0]?.kind === 'mine' ? sections[0].stores.length : 0;
@@ -229,6 +236,17 @@ function StoreList() {
                 </ul>
               )}
               {!matches && held}
+              {!matches && !held && favourites.loadError && (
+                <ErrorState
+                  compact
+                  className="mb-6"
+                  title="Unable to load My restaurants."
+                  message={favourites.loadError.message}
+                  code={favourites.loadError.code}
+                  onRetry={favourites.retry}
+                  unreachable={favourites.loadError.isUnreachable}
+                />
+              )}
               {!matches && sections[0]?.kind !== 'mine' && nearRow}
               {(matches ? [] : sections).map((section, g) => {
                 const mine = section.kind === 'mine';
@@ -254,8 +272,10 @@ function StoreList() {
                     <section className={g > 0 ? 'mt-6' : undefined}>
                       {title && (
                         <h2
-                          ref={section.kind === 'near' ? nearHeading : undefined}
-                          tabIndex={section.kind === 'near' ? -1 : undefined}
+                          ref={
+                            mine ? mineHeading : section.kind === 'near' ? nearHeading : undefined
+                          }
+                          tabIndex={section.kind === 'area' ? undefined : -1}
                           className="eyebrow mb-3 text-muted focus:outline-none"
                         >
                           {title}

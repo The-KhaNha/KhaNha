@@ -66,6 +66,39 @@ describe('useFavouriteStores', () => {
     expect(result.current.errorOf('a')).toBe('');
   });
 
+  it('puts a refused removal back next to its neighbour after another add', async () => {
+    const { result } = await load();
+    let refuse!: (reason: unknown) => void;
+    api.removeFavouriteStore.mockReturnValue(new Promise((_ok, fail) => (refuse = fail)));
+    let removal!: Promise<string | null>;
+    act(() => void (removal = result.current.toggle('b')));
+    await act(async () => void (await result.current.toggle('d')));
+    await act(async () => {
+      refuse(new ApiError(500, 'INTERNAL', 'Try later.'));
+      await removal;
+    });
+    expect(result.current.storeIds).toEqual(['d', 'a', 'b', 'c']);
+  });
+
+  it('has another mounted page read again once a change is saved, after its own calls', async () => {
+    const first = await load();
+    const second = await load();
+    let saveOwn!: () => void;
+    api.addFavouriteStore.mockReturnValueOnce(new Promise<void>((ok) => (saveOwn = ok)));
+    act(() => void second.result.current.toggle('e'));
+    api.fetchFavouriteStores.mockClear();
+    api.fetchFavouriteStores.mockResolvedValue({
+      storeIds: ['d', 'e', 'a', 'b', 'c'],
+      suggestedStoreIds: [],
+    });
+    await act(async () => void (await first.result.current.toggle('d')));
+    // Its own add is still on the way: reading now could drop that store from the screen.
+    expect(api.fetchFavouriteStores).not.toHaveBeenCalled();
+    await act(async () => saveOwn());
+    await waitFor(() => expect(second.result.current.storeIds).toEqual(['d', 'e', 'a', 'b', 'c']));
+    expect(api.fetchFavouriteStores).toHaveBeenCalledTimes(2);
+  });
+
   it('ignores a second tap while the store’s call is in flight, not another store’s', async () => {
     const { result } = await load();
     api.addFavouriteStore.mockReturnValue(new Promise(() => {}));

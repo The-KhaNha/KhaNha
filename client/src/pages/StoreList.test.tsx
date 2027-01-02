@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../services/api';
 import type { BannerSlide, StoreSummary, User } from '../types/api';
 
 const summary = (id: string, name: string, area: string | null): StoreSummary => ({
@@ -297,6 +298,22 @@ describe('StoreListPage: My restaurants', () => {
     expect(screen.getByRole('heading', { name: 'My restaurants' })).toBeInTheDocument();
   });
 
+  it('says when My restaurants could not be read, and offers a retry', async () => {
+    signIn();
+    favourites.fetchFavouriteStores.mockRejectedValueOnce(
+      new ApiError(500, 'INTERNAL', 'Try later.'),
+    );
+    favourites.fetchFavouriteStores.mockResolvedValue({
+      storeIds: ['b'],
+      suggestedStoreIds: [],
+    });
+    renderHome();
+    expect(await screen.findByText('Unable to load My restaurants.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    expect(await screen.findByRole('heading', { name: 'My restaurants' })).toBeInTheDocument();
+    expect(screen.queryByText('Unable to load My restaurants.')).not.toBeInTheDocument();
+  });
+
   it('signed out: no section, and a heart goes to sign-in and back', () => {
     renderHome();
     expect(mine()).toBeNull();
@@ -435,6 +452,9 @@ describe('StoreListPage: Near you', () => {
     expect(
       await screen.findByText('No restaurants with a location within 5 km of you.'),
     ).toBeInTheDocument();
+    // The pressed button is gone: focus goes to the message.
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toHaveTextContent('No restaurants with a location');
   });
 
   it('never says nothing is in reach when the cafés in reach are all kept', async () => {
@@ -450,8 +470,9 @@ describe('StoreListPage: Near you', () => {
       expect(screen.queryByRole('button', { name: 'Use my location' })).not.toBeInTheDocument(),
     );
     expect(screen.queryByText(/No restaurants with a location within/)).not.toBeInTheDocument();
-    // Both are drawn once, in My restaurants, and focus moved off the gone button onto the page.
+    // Both are drawn once, in My restaurants, and focus moved off the gone button onto its heading.
     expect(screen.getAllByText('Near Cafe')).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'My restaurants' })).toHaveFocus();
   });
 
   it('moves focus to Near you once located', async () => {

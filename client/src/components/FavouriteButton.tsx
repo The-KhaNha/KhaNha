@@ -37,17 +37,20 @@ export function FavouriteButton({ store, favourites }: FavouriteButtonProps) {
             navigate(`/login?next=${encodeURIComponent(pathname + search)}`);
             return;
           }
-          const button = e.currentTarget;
           // A tap keeps the page where it is; the keyboard (detail 0) follows its focus.
           const preventScroll = e.detail > 0;
-          void favourites.toggle(store.id);
-          // The card may have moved to another section, taking the focused button with it.
-          requestAnimationFrame(() => {
-            if (button.isConnected) return;
-            document
-              .querySelector<HTMLElement>(`[data-favourite="${CSS.escape(store.id)}"]`)
-              ?.focus({ preventScroll });
-          });
+          // A card that moves between sections takes the focused heart with it, leaving focus on the body.
+          // Focus anywhere else is the user's own move.
+          const refocus = () =>
+            requestAnimationFrame(() => {
+              if (document.activeElement !== document.body) return;
+              document
+                .querySelector<HTMLElement>(`[data-favourite="${CSS.escape(store.id)}"]`)
+                ?.focus({ preventScroll });
+            });
+          // A refusal moves the card back, so hand focus over again.
+          void favourites.toggle(store.id).then((refusal) => refusal && refocus());
+          refocus();
         }}
       />
       <p

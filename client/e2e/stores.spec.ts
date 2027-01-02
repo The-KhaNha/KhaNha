@@ -91,14 +91,18 @@ test('Use my location ranks nearby cafés on the device, and the position goes n
   page,
   context,
 }) => {
-  // Chosen so no café's published coordinates share its first two decimals: the check below looks for these digits.
-  const here = { latitude: 12.96995, longitude: 77.59995 };
+  // Just under 12.97/77.6, so truncating and rounding give different digits; the check below looks for both.
+  const here = { latitude: 12.96996, longitude: 77.59996 };
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation(here);
-  // Cafés north of here, about 111 m per 0.001 degree; published to four decimals, as the API does.
+  // Cafés north of here, about 111 m per 0.001 degree; published to four decimals, as the API does. Slightly east,
+  // so no café coordinate is itself a rounding of the position.
   const at = (id: string, name: string, north: number, area: string) => ({
     ...summary({ ...store, id, slug: id, name, area }),
-    location: { lat: +(here.latitude + north).toFixed(4), lng: +here.longitude.toFixed(4) },
+    location: {
+      lat: +(here.latitude + north).toFixed(4),
+      lng: +(here.longitude + 0.002).toFixed(4),
+    },
   });
   const stores = [at('far', 'Far Cafe', 0.03, 'North'), at('near', 'Near Cafe', 0.004, 'South')];
   await page.route('**/api/config', (route) =>
@@ -116,13 +120,23 @@ test('Use my location ranks nearby cafés on the device, and the position goes n
     .filter({ has: page.getByRole('heading', { name: 'Near you' }) });
   await expect(near.getByRole('heading', { level: 3 })).toHaveText(['Near Cafe', 'Far Cafe']);
   await expect(page.getByText(/^\d00 m away$/)).toBeVisible();
-  // Any precision of two decimals or more, of either number.
-  const leak = /12\.96|77\.59/;
-  expect(sent.filter((line) => leak.test(line))).toEqual([]);
+  // Either number at 1 to 6 decimals, truncated or rounded. Whole numbers only: a café's 12.974 is not 12.9.
+  const secret = new Set<string>();
+  for (const value of [here.latitude, here.longitude]) {
+    for (let places = 1; places <= 6; places++) {
+      const rounded = value.toFixed(places);
+      const truncated = value.toFixed(8).slice(0, places - 8);
+      for (const text of [rounded, truncated]) secret.add(text).add(String(Number(text)));
+    }
+  }
+  // A bare integer (13) would match unrelated numbers.
+  const leaks = (text: string) =>
+    (text.replace(/%[\da-f]{2}/gi, ' ').match(/\d+\.\d+/g) ?? []).filter((n) => secret.has(n));
+  expect(sent.filter((line) => leaks(line).length)).toEqual([]);
   const saved = await page.evaluate(
     () => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }),
   );
-  expect(saved).not.toMatch(leak);
+  expect(leaks(saved)).toEqual([]);
 });
 
 test('a denied location leaves the list by area', async ({ page, context }) => {

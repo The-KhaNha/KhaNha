@@ -19,14 +19,18 @@ public, cached, persisted store list into one answer per person (CLAUDE.md §2c)
 ## Decision
 
 - The store list stays one public read. The server adds what ranking needs to every row (`tags`, a `location` to four
-  decimals, a `popularity` bucket 0–3) and never takes a position or a query parameter.
+  decimals, a `popularity` bucket 0–3) and never takes a position or a search text: discovery asks for the whole list
+  (the existing `?area=` filter is not used for it).
 - The device searches (`searchStores`) and ranks (`rankStores`: distance, stars and the bucket, weighted by site
   settings) the list it already holds. Search sends no request and works offline on the saved copy.
-- The position is asked for only on a tap ("Use my location"), held in memory for the visit (`positionStore`, no
+- The customer's position for Near you is asked for only on a tap ("Use my location"), held in memory for the visit (`positionStore`, no
   `persist`), and is in no request, no log line and no storage key. An e2e case checks every request's URL, headers
   and body, and both storages, for its digits (`client/e2e/stores.spec.ts`).
 - My restaurants is read per person (`GET /api/me/favourite-stores`, `private, no-store`) as store ids only; the
   cards come from the public list.
+- A café's own location is different: its owner or manager enters it in Manage → Profile (typed, or read from their
+  device on a tap), it is sent to the server and stored on the store (five decimals; four in the public list). This
+  decision is about the customer's position only.
 
 ## Consequences
 

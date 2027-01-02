@@ -68,7 +68,7 @@ Cache wherever it is safe, on both sides: on a slow, metered connection the fast
 and the cheapest body is a 304. "Safe" means a stale copy can never mislead or leak: money, stock and order status
 are always confirmed by the server, and user-specific data is never cached where it can outlive a sign-out. Every
 new cached read ships with its invalidation and a test that fails without it. A person's own lists (My restaurants,
-usuals) are read per request and never cached or persisted; the device's location never leaves the device (ADR-014). Server rules (headers, the TTL read
+usuals) are read per request and never cached or persisted; a customer's position for Near you never leaves the device (ADR-014; a café's own location, entered in Manage, is stored). Server rules (headers, the TTL read
 cache, containers): `.claude/rules/backend.md` §2c. Client rules (persisted public data, storage keys, photos, lazy
 routes): `.claude/rules/frontend.md` §2c.
 
