@@ -25,7 +25,7 @@ import { notificationForSend, orderFacts, whatsappOn } from './notification.serv
 import { getOrder } from './order.service';
 import { getActiveStore, invalidateStore } from './store.service';
 import { chatTurn, platformNumber, touchChat } from './whatsappChat.service';
-import { needsPicker, pickCafe } from './whatsappPicker.service';
+import { needsPicker, pickCafe, routeNow } from './whatsappPicker.service';
 import { answeringNumber } from '../domain/whatsappNumber';
 import { audited } from './team.service';
 
@@ -360,8 +360,11 @@ export async function handleInbound(eventRowId: string, requestId: string | null
     .select('id')
     .eq('wa_id', row.wa_id)
     .is('handled_at', null)
-    // A message to a number no store holds is recorded only, never handled (nor a STOP in it obeyed).
-    .not('store_id', 'is', null)
+    // A message to a number no store holds is recorded only, never handled (nor a STOP in it obeyed); one on the
+    // shared number with no café yet is handled (the picker), so it goes first too (P16).
+    .or(
+      `store_id.not.is.null${platformNumber().id ? `,phone_number_id.eq.${platformNumber().id}` : ''}`,
+    )
     .lt('received_at', row.received_at)
     .order('received_at')
     .limit(1)
@@ -412,9 +415,10 @@ export async function handleInbound(eventRowId: string, requestId: string | null
 
   if (!reply) {
     // On the shared number with no café chosen yet (P16): the picker asks which, or starts the one named.
-    const handled = (await needsPicker(row))
-      ? await pickCafe(row, requestId, log)
-      : await chatTurn(row, requestId, log);
+    const routed = await routeNow(row);
+    const handled = (await needsPicker(routed))
+      ? await pickCafe(routed, requestId, log)
+      : await chatTurn(routed, requestId, log);
     log.info({ eventRowId, command: 'none', handled }, 'WhatsApp message handled');
     return handled;
   }

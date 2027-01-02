@@ -79,8 +79,10 @@ export function ChatThread({
   // A photo to send with the reply (P16 PR 07): uploaded and re-encoded first, then sent with the words as its caption.
   const photo = usePhotoUpload(storeId, undefined, chatId);
   const photoId = photo.status === 'ready' ? photo.uploadId : null;
-  const photoBusy =
-    photo.status !== 'idle' && photo.status !== 'ready' && photo.status !== 'failed';
+  // Anything but no photo or a ready one holds Send: a failed photo is retried or removed, never silently dropped.
+  const photoBusy = photo.status !== 'idle' && photo.status !== 'ready';
+  // Words typed before the photo was chosen may be longer than a caption can be.
+  const captionTooLong = photo.status !== 'idle' && draft.trim().length > PHOTO_CAPTION_MAX;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -140,7 +142,8 @@ export function ChatThread({
   function send(event: FormEvent) {
     event.preventDefault();
     const body = draft.trim();
-    if ((!body && !photoId) || photoBusy || busy || !current || notice !== null) return;
+    if ((!body && !photoId) || photoBusy || captionTooLong || busy || !current || notice !== null)
+      return;
     void act(async () => {
       if (sending.current?.body !== body || sending.current.photo !== photoId)
         sending.current = { body, photo: photoId, key: randomUuid() };
@@ -338,6 +341,11 @@ export function ChatThread({
             setDraft(e.target.value);
           }}
         />
+        {captionTooLong && (
+          <p role="alert" className="text-caption font-semibold text-brand-700">
+            {t('A caption can be {max} characters at most.', { max: PHOTO_CAPTION_MAX })}
+          </p>
+        )}
         {error && (
           <p role="alert" className="text-caption font-semibold text-brand-700">
             {t(error)}
@@ -346,7 +354,9 @@ export function ChatThread({
         <Button
           type="submit"
           loading={busy}
-          disabled={notice !== null || photoBusy || (draft.trim() === '' && !photoId)}
+          disabled={
+            notice !== null || photoBusy || captionTooLong || (draft.trim() === '' && !photoId)
+          }
         >
           {t('Send')}
         </Button>

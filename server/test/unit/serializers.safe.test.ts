@@ -1,3 +1,4 @@
+import { env } from '../../src/utils/env';
 import { describe, expect, it } from 'vitest';
 import { effectivePolicy } from '../../src/domain/cancellation';
 import {
@@ -284,37 +285,42 @@ describe('toStoreDto', () => {
     ).toBeNull();
   });
 
-  it('answers on the shared KhaNha number for a café on it without a LIVE number, its link naming the café (P16)', () => {
-    const eta = { low: 12, high: 15 };
-    // APP_ENV=local: the platform number's published placeholder (env.ts).
-    const shared = toStoreDto(
-      store({ whatsapp_shared: true, whatsapp_status: 'OFF' }),
-      open,
-      policy,
-      eta,
-      null,
-    ).whatsapp;
-    expect(shared).toEqual({
-      number: '910000000001',
-      chatUrl: `https://wa.me/910000000001?text=${encodeURIComponent('Campus Cafe (campus-cafe)')}`,
-      shared: true,
-    });
-    // The café's own LIVE number wins.
-    expect(
-      toStoreDto(
-        store({
-          whatsapp_shared: true,
-          whatsapp_status: 'LIVE',
-          whatsapp_phone_number_id: '1065',
-          whatsapp_number: '919876543210',
-        }),
+  // The platform number as the deployment set it: the local placeholder here; the suite also runs on staging, whose may
+  // be unset (then a shared café answers on no number, which answeringNumber's own tests pin).
+  it.skipIf(!env.WHATSAPP_PLATFORM_NUMBER)(
+    'answers on the shared KhaNha number for a café on it without a LIVE number, its link naming the café (P16)',
+    () => {
+      const platform = env.WHATSAPP_PLATFORM_NUMBER ?? '';
+      const eta = { low: 12, high: 15 };
+      const shared = toStoreDto(
+        store({ whatsapp_shared: true, whatsapp_status: 'OFF' }),
         open,
         policy,
         eta,
         null,
-      ).whatsapp?.shared,
-    ).toBe(false);
-  });
+      ).whatsapp;
+      expect(shared).toEqual({
+        number: platform,
+        chatUrl: `https://wa.me/${platform}?text=${encodeURIComponent('Campus Cafe (campus-cafe)')}`,
+        shared: true,
+      });
+      // The café's own LIVE number wins.
+      expect(
+        toStoreDto(
+          store({
+            whatsapp_shared: true,
+            whatsapp_status: 'LIVE',
+            whatsapp_phone_number_id: '1065',
+            whatsapp_number: '919876543210',
+          }),
+          open,
+          policy,
+          eta,
+          null,
+        ).whatsapp?.shared,
+      ).toBe(false);
+    },
+  );
 
   it('passes through a null image', () => {
     expect(

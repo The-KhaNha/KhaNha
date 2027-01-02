@@ -2422,10 +2422,11 @@ IST). P0001 messages: none.
 - `purge_whatsapp_messages(p_now default now(), p_keep default '90 days')` deletes older chat messages, and `whatsapp_routes`
   rows unused as long (the count returned is the messages'); nightly job `purge-whatsapp-messages`.
 - `store_whatsapp_media(p_message_id, p_upload_id, p_original_key, p_content_type, p_byte_size, p_request_id default null, p_actor default SYSTEM)`
-  returns boolean (`service_role` only): under the message's lock, inserts a `PRIVATE`, `UPLOADED`
-  [`media_uploads`](#media_uploads) row, sets the message `STORED` (clearing `media_id`) and emits `media.uploaded`.
-  False, with no change, for a message that is gone or no longer `PENDING`. P0001: `BAD_KEY` (the key is not under
-  `private/<the message's store>/uploads/`).
+  returns boolean (`service_role` only): under the message's lock, turns the worker's `PENDING`, `PRIVATE`
+  [`media_uploads`](#media_uploads) row (reserved before the bytes were written, so a crash in between leaves a row the
+  sweep removes) `UPLOADED`, sets the message `STORED` (clearing `media_id`) and emits `media.uploaded`. False, with no
+  change, for a message that is gone or no longer `PENDING`. P0001: `BAD_KEY` (the key is not under
+  `private/<the message's store>/uploads/`), `NOT_FOUND` (no such `PENDING` upload of that store and key).
 - `apply_chat_turn(p_event_id, p_chat_id, p_version, p_changes jsonb, p_inbox text[] default '{}', p_handoff jsonb default null, p_transcript jsonb default '[]')` (P7-B PR 23)
   commits one bot turn in one transaction: the chat's changed columns (only over `p_version`), the inbox messages, then
   `p_transcript` (`[{ direction, body, kind, fromBot, mediaId? }]`: the customer's message unless the inbox took it, then

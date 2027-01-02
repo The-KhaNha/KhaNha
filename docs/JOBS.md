@@ -194,8 +194,9 @@ or `fake`, none while `WHATSAPP_PROVIDER=none`).
   (`whatsapp_events.media_id`, `media_mime`). The turn records an `image` or `sticker` message with `media_status`
   `PENDING` and, in the same commit, emits `whatsapp.media` (`q_whatsapp`). `whatsappMedia.service.fetchChatMedia`
   downloads it from Meta at once, since the link lasts minutes (`downloadMedia`: `GET /<media_id>`, then the
-  `fbsbx.com` link with the token; at most `MEDIA_UPLOAD.maxBytes`, 8 MB), writes it to the media store and calls
-  [`store_whatsapp_media`](SCHEMA.md#whatsapp-functions-p7-b3a), which makes a private upload and emits
+  `fbsbx.com` link with the token; at most `MEDIA_UPLOAD.maxBytes`, 8 MB; a body cut off is retried), reserves a
+  `PENDING` private upload (`media.service.reservePrivateOriginal`), writes the bytes and calls
+  [`store_whatsapp_media`](SCHEMA.md#whatsapp-functions-p7-b3a), which makes the upload `UPLOADED` and emits
   `media.uploaded`: the [media worker](#media-events) re-encodes it without its metadata. A retryable download failure is
   retried; on the last attempt, or on a definite refusal (also a type that is not JPEG, PNG or WebP, or an empty
   file), the message is `FAILED` and logged `warn` "WhatsApp photo not kept". A message no longer `PENDING` is

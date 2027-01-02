@@ -343,6 +343,23 @@ describe('metaWhatsAppSender', () => {
       });
     });
 
+    it('retries a metadata answer cut off mid-body, not only an outage', async () => {
+      answers(
+        () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.error(new Error('connection reset'));
+              },
+            }),
+            { status: 200 },
+          ),
+      );
+      await expect(metaWhatsAppSender('t').downloadMedia('1', 100)).rejects.toMatchObject({
+        retryable: true,
+      });
+    });
+
     it('retries an outage or throttling, not a refused id', async () => {
       answers(json(503, {}));
       await expect(metaWhatsAppSender('t').downloadMedia('1', 100)).rejects.toMatchObject({

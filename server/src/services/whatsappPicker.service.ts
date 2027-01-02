@@ -11,21 +11,53 @@ import {
   type InboundRow,
 } from './whatsappChat.service';
 
+/** A café answering on its own LIVE number: which one (null when it answers on the shared number, or none). */
+async function ownNumber(storeId: string): Promise<string | null> {
+  const { data: store } = await supabaseAdmin
+    .from('stores')
+    .select('whatsapp_phone_number_id, whatsapp_number, whatsapp_status, whatsapp_shared')
+    .eq('id', storeId)
+    .maybeSingle()
+    .throwOnError();
+  const answering = store && answeringNumber(store, platformNumber());
+  return answering && !answering.shared ? answering.id : null;
+}
+
+/**
+ * The café a message on the shared number is for, read when it is handled (P16): the customer's route now, after their
+ * earlier messages (handleInbound runs those first), not the one recorded when it arrived, so a photo sent just after
+ * another café's link goes to that café. A café whose own LIVE number is the platform's keeps its messages.
+ */
+export async function routeNow(row: InboundRow): Promise<InboundRow> {
+  if (row.phone_number_id !== platformNumber().id) return row;
+  if (row.store_id && (await ownNumber(row.store_id)) === row.phone_number_id) return row;
+  const { data: route } = await supabaseAdmin
+    .from('whatsapp_routes')
+    .select('store_id')
+    .eq('phone_number_id', row.phone_number_id)
+    .eq('wa_id', row.wa_id)
+    .maybeSingle()
+    .throwOnError();
+  const storeId = route?.store_id ?? null;
+  if (storeId !== row.store_id)
+    await supabaseAdmin
+      .from('whatsapp_events')
+      .update({ store_id: storeId })
+      .eq('id', row.id)
+      .throwOnError();
+  return { ...row, store_id: storeId };
+}
+
 /**
  * Whether a message is the picker's (P16 PR 02): on the shared number, the customer has no café, the one remembered no
- * longer answers there (it went LIVE on its own number, left the shared one, or its chat is off), or the message's link
- * names another café on it (a QR code starts on its café, D3a). A café whose own number is the platform's is its own.
+ * longer answers there (it went LIVE on another number, left the shared one, or its chat is off), or the message's link
+ * names another café on it (a QR code starts on its café, D3a). Read after routeNow.
  */
 export async function needsPicker(row: InboundRow): Promise<boolean> {
   if (!row.store_id) return true;
   if (row.phone_number_id !== platformNumber().id) return false;
-  const { data: store } = await supabaseAdmin
-    .from('stores')
-    .select('whatsapp_phone_number_id, whatsapp_number, whatsapp_status, whatsapp_shared')
-    .eq('id', row.store_id)
-    .single()
-    .throwOnError();
-  if (answeringNumber(store, platformNumber())?.shared === false) return false;
+  const own = await ownNumber(row.store_id);
+  if (own) return own !== row.phone_number_id;
   const cafes = await sharedCafes();
   if (!cafes.some((c) => c.id === row.store_id)) return true;
   const slug = row.type === 'text' ? slugInMessage(row.body) : null;
@@ -70,6 +102,15 @@ export async function pickCafe(
   }
 
   if (chosen) {
+    // A job that lost the race to another run of this message writes nothing: a stale choice never overwrites a newer one.
+    // ponytail: a read, not a lock; handleInbound's oldest-first order leaves only a redelivered job to race.
+    const { data: event } = await supabaseAdmin
+      .from('whatsapp_events')
+      .select('handled_at')
+      .eq('id', row.id)
+      .single()
+      .throwOnError();
+    if (event.handled_at) return 'repeat';
     // Another café's link while one has the chat: that café's staff lose it to the bot first (one thread, one café; D5).
     if (row.store_id && row.store_id !== chosen.id)
       await supabaseAdmin

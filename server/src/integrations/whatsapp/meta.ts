@@ -29,6 +29,12 @@ const isMetaMediaUrl = (url: string) => {
   }
 };
 
+/** A body that arrived and is not JSON is no answer ({}); one cut off (a reset, the timeout) is thrown, to retry. */
+const notJson = (err: unknown) => {
+  if (err instanceof SyntaxError) return {};
+  throw err;
+};
+
 /** Reads at most `max` bytes; more is refused before it is all read. */
 async function readCapped(res: Response, max: number): Promise<Buffer | null> {
   if (Number(res.headers.get('content-length') ?? 0) > max) return null;
@@ -120,7 +126,7 @@ export function metaWhatsAppSender(accessToken: string): WhatsAppSender {
         redirect: 'error',
         signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
-      meta = (await info.json().catch(() => ({}))) as typeof meta;
+      meta = (await info.json().catch(notJson)) as typeof meta;
     } catch (err) {
       throw new IntegrationError('whatsapp', 'media', true, { cause: err });
     }
@@ -169,7 +175,7 @@ export function metaWhatsAppSender(accessToken: string): WhatsAppSender {
         redirect: 'error',
         signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
       });
-      body = (await res.json().catch(() => ({}))) as typeof body;
+      body = (await res.json().catch(notJson)) as typeof body;
     } catch (err) {
       // Nothing is sent to the customer by an upload: a retry costs only a second upload.
       throw new IntegrationError('whatsapp', 'media', true, { cause: err });

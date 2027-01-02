@@ -609,6 +609,7 @@ const hi: Record<string, string> = {
   'Photo ready: add a caption if you like, then Send.': 'फ़ोटो तैयार है: चाहें तो कैप्शन लिखें, फिर भेजें।',
   'The photo to send': 'भेजी जाने वाली फ़ोटो',
   'Remove the photo': 'फ़ोटो हटाएँ',
+  'A caption can be {max} characters at most.': 'कैप्शन ज़्यादा से ज़्यादा {max} अक्षरों का हो सकता है।',
   Caption: 'कैप्शन',
   'Add a photo': 'फ़ोटो जोड़ें',
   'Choose another photo': 'दूसरी फ़ोटो चुनें',

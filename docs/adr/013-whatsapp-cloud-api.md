@@ -102,8 +102,9 @@ portfolio may register only two numbers.
 
 **Consequences.** This replaces "only a `LIVE` number is offered or sends" and "the number written to names the
 store" for the shared number: there the customer's choice names the store. Every café on it shares one quality rating
-and daily limit. A `LINK` code sent to it does not choose a café. While a café is remembered, another café's link does not move the
-customer to it; **Switch café** does.
+and daily limit. A `LINK` code sent to it does not choose a café. Another café's link moves a customer to that café even while one is
+remembered (a QR code starts on its café), as **Switch café** does; either way the first café's staff chat goes back
+to the bot.
 
 ## Links
 

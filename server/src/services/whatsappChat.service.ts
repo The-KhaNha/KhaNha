@@ -41,6 +41,7 @@ import {
   notFound,
   replyUnconfirmed,
   uploadInvalid,
+  validationError,
   whatsappNotAvailable,
 } from '../utils/errors';
 import { LIMITS } from '../schemas/limits';
@@ -50,6 +51,7 @@ import type { StoreWithBrand } from '../utils/serializers';
 import { supabaseAdmin } from '../utils/supabase';
 import { hashHandoffToken, newHandoffToken } from './cartHandoff.service';
 import { orderComplaintOpenedBy, reportOrder } from './complaint.service';
+import { PHOTO_CAPTION_MAX } from '../schemas/whatsapp.schema';
 import { isEnabled } from './flags.service';
 import { getUpload, processedJpeg } from './media.service';
 import { getStoreMenu } from './menu.service';
@@ -228,6 +230,16 @@ export async function chatTurn(
     const customer = await linkedCustomer(keys);
     const { turn, handoffToken } = await answer(facts, chatRow, inbound, customer);
     const { replies, inbox } = await durableEffects(turn, customer, requestId, reported);
+    // "Switch café" (D3, D5): the café is forgotten before the turn commits, as the commit marks the message handled and
+    // a retry would skip it. Forgetting again on a STALE attempt changes nothing.
+    const switching = turn.effects.some((e) => e.type === 'switch');
+    if (switching)
+      await supabaseAdmin
+        .from('whatsapp_routes')
+        .delete()
+        .eq('phone_number_id', row.phone_number_id)
+        .eq('wa_id', row.wa_id)
+        .throwOnError();
     const { data: result } = await supabaseAdmin
       .rpc('apply_chat_turn', {
         p_event_id: row.id,
@@ -248,16 +260,7 @@ export async function chatTurn(
       .throwOnError();
     if (result === 'DONE') return 'repeat';
     if (result === 'APPLIED') {
-      if (turn.effects.some((e) => e.type === 'switch')) {
-        // "Switch café": this café is forgotten for the customer, and the picker asks again (D3, D5).
-        await supabaseAdmin
-          .from('whatsapp_routes')
-          .delete()
-          .eq('phone_number_id', row.phone_number_id)
-          .eq('wa_id', row.wa_id)
-          .throwOnError();
-        replies.push(...cafePicker(await sharedCafes(), 0));
-      }
+      if (switching) replies.push(...cafePicker(await sharedCafes(), 0));
       await sendAll(sender, row.phone_number_id, row.wa_id, replies, log, row.id);
       return turn.chat.mode === 'STAFF' ? 'inbox' : 'bot';
     }
@@ -786,6 +789,13 @@ export async function replyToChat(
     return toMessageDto(earlier);
   }
   const { sender, from, prefix } = await openChat(storeId, chat, handedOverAt, now);
+  // The café's name goes before the words on the shared number (D6): both must fit WhatsApp's limit (in characters).
+  const limit = photoUploadId ? PHOTO_CAPTION_MAX : INBOUND_TEXT_MAX;
+  if ([...(prefix + body)].length > limit)
+    throw validationError(
+      `Keep it under ${limit - [...prefix].length} characters: your café's name goes first.`,
+      'body',
+    );
   // A photo (P16 PR 07): the member's own upload for this store, processed, as the JPEG WhatsApp takes. Made before
   // the reply is reserved, so a photo that is not ready reserves nothing.
   let photo: Buffer | null = null;
@@ -855,6 +865,17 @@ export async function replyToChat(
       await unreserve();
       throw err;
     });
+  // The upload took a while: a release or a new handover since keeps the photo from going out under it.
+  if (mediaId) {
+    const still = await storeChat(storeId, chatId).catch(async (err: unknown) => {
+      await unreserve();
+      throw err;
+    });
+    if (still.mode !== 'STAFF' || !sameHandover(still, handedOverAt)) {
+      await unreserve();
+      throw still.mode !== 'STAFF' ? chatNotInInbox() : chatHandedOverAgain();
+    }
+  }
   try {
     if (mediaId)
       await sender.sendImage(

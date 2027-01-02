@@ -240,12 +240,21 @@ function NumberSheet({
           options={STATUS_OPTIONS}
           onChange={(value) => setStatus(value as StoreWhatsAppRow['status'])}
         />
-        <Switch
-          checked={shared}
-          onChange={setShared}
-          disabled={saving}
-          label="On the KhaNha number: customers reach this café through KhaNha's shared WhatsApp while it has no live number of its own"
-        />
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm">
+            <span className="block font-semibold">On the KhaNha number</span>
+            <span className="text-muted">
+              Customers reach this café through KhaNha&rsquo;s shared WhatsApp while it has no live
+              number of its own.
+            </span>
+          </p>
+          <Switch
+            checked={shared}
+            onChange={setShared}
+            disabled={saving}
+            label="On the KhaNha number"
+          />
+        </div>
         {failure && failure.field !== 'phoneNumberId' && failure.field !== 'number' && (
           <p role="alert" className="text-sm font-semibold text-brand-700">
             {failure.text}

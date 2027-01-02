@@ -52,8 +52,11 @@ declare
   v_id uuid;
   v_needs_store boolean := false;
 begin
-  -- A café's own number first: it wins over the shared one (D2), even where the two are the same number.
-  select id into v_store from public.stores where whatsapp_phone_number_id = p_phone_number_id;
+  -- A café's own number first: it wins over the shared one (D2). On the shared number itself, only a café LIVE on it
+  -- (its own number is the platform's) wins; one that merely holds the id falls through to the customer's route.
+  select id into v_store from public.stores
+   where whatsapp_phone_number_id = p_phone_number_id
+     and (p_phone_number_id is distinct from p_shared_number_id or whatsapp_status = 'LIVE');
   if v_store is null and p_phone_number_id = p_shared_number_id then
     -- The KhaNha number: the café this customer chose, while it is still on the number and open.
     select r.store_id into v_store
@@ -117,4 +120,73 @@ as $$
     delete from public.whatsapp_messages where created_at < p_now - p_keep returning 1
   )
   select count(*)::integer from deleted;
+$$;
+
+-- create_notification as in 20261221140200_whatsapp_updates.sql; new: a café on the shared number also gets its order
+-- updates queued (the sender sends them from the number it answers on, whatsapp.service sendWhatsAppNotification).
+create or replace function public.create_notification(
+  p_user_id uuid,
+  p_store_id uuid,
+  p_event_id uuid,
+  p_type text,
+  p_title text,
+  p_body text,
+  p_data jsonb,
+  p_push boolean,
+  p_occurred_at timestamptz,
+  p_request_id text default null,
+  p_whatsapp boolean default false
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_subscription uuid;
+begin
+  insert into public.notifications (user_id, store_id, event_id, type, title, body, data)
+  values (p_user_id, p_store_id, p_event_id, p_type, p_title, p_body, coalesce(p_data, '{}'::jsonb))
+  on conflict (event_id, user_id) do nothing
+  returning id into v_id;
+  if v_id is null then
+    return false;
+  end if;
+
+  if p_push then
+    for v_subscription in
+      select id from public.push_subscriptions where user_id = p_user_id and revoked_at is null
+    loop
+      perform pgmq.send('q_notifications', jsonb_build_object(
+        'eventId', p_event_id,
+        'type', 'push.send',
+        'aggregateId', v_id,
+        'storeId', p_store_id,
+        'payload', jsonb_build_object('notificationId', v_id, 'subscriptionId', v_subscription),
+        'actor', null,
+        'requestId', p_request_id,
+        'occurredAt', p_occurred_at
+      ));
+    end loop;
+  end if;
+
+  if p_whatsapp
+     and exists (select 1 from public.profiles
+                  where id = p_user_id and whatsapp_id is not null and whatsapp_opt_in_at is not null)
+     and exists (select 1 from public.stores
+                  where id = p_store_id and (whatsapp_status = 'LIVE' or whatsapp_shared)) then
+    perform pgmq.send('q_whatsapp', jsonb_build_object(
+      'eventId', p_event_id,
+      'type', 'whatsapp.send',
+      'aggregateId', v_id,
+      'storeId', p_store_id,
+      'payload', jsonb_build_object('notificationId', v_id),
+      'actor', null,
+      'requestId', p_request_id,
+      'occurredAt', p_occurred_at
+    ));
+  end if;
+  return true;
+end;
 $$;

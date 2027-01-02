@@ -79,7 +79,17 @@ async function fetchOnce(
   const uploadId = randomUUID();
   const key = `private/${message.store_id}/uploads/${uploadId}.${MEDIA_UPLOAD.types[mime]}`;
   const store = mediaStore();
+  // The row first, PENDING and tied to no message: bytes a crash leaves behind still belong to an upload, which the
+  // nightly sweep removes (the bucket's lifecycle rule covers only tagged originals).
+  await media.reservePrivateOriginal({
+    id: uploadId,
+    storeId: message.store_id,
+    key,
+    contentType: mime,
+    byteSize: file.bytes.length,
+  });
   await store.write(key, file.bytes, mime);
+  // A failure here may have committed: the original stays (the retry finds the message STORED, or the sweep takes it).
   const { data: stored } = await supabaseAdmin
     .rpc('store_whatsapp_media', {
       p_message_id: messageId,
@@ -89,14 +99,7 @@ async function fetchOnce(
       p_byte_size: file.bytes.length,
       p_request_id: requestId ?? undefined,
     })
-    .throwOnError()
-    .then(
-      (res) => res,
-      async (err: unknown) => {
-        await store.remove(key);
-        throw err;
-      },
-    );
+    .throwOnError();
   // Another run stored it first: this copy is nobody's.
   if (!stored) await store.remove(key);
   else log.info({ messageId, uploadId }, 'WhatsApp photo stored');

@@ -180,7 +180,8 @@ begin
 end;
 $$;
 
--- A fetched picture becomes the message's private media upload, UPLOADED, and the media worker is told (media.uploaded)
+-- A fetched picture's PENDING private upload (made by the worker before the bytes) becomes UPLOADED and the message's,
+-- and the media worker is told (media.uploaded)
 -- to re-encode it. Once: a message no longer PENDING (a retried job after it committed) is false and nothing changes.
 -- The key must be the store's private upload key, so the media worker and the sweep find it where they look.
 create function public.store_whatsapp_media(
@@ -208,8 +209,14 @@ begin
   if p_original_key not like 'private/' || v_message.store_id || '/uploads/%' then
     raise exception using message = 'BAD_KEY';
   end if;
-  insert into public.media_uploads (id, store_id, original_key, content_type, byte_size, status, visibility, created_by)
-  values (p_upload_id, v_message.store_id, p_original_key, p_content_type, p_byte_size, 'UPLOADED', 'PRIVATE', null);
+  -- The worker made the upload PENDING before writing the bytes, so a crash in between leaves a row the sweep removes.
+  update public.media_uploads
+     set status = 'UPLOADED', content_type = p_content_type, byte_size = p_byte_size
+   where id = p_upload_id and status = 'PENDING' and visibility = 'PRIVATE'
+     and store_id = v_message.store_id and original_key = p_original_key;
+  if not found then
+    raise exception using message = 'NOT_FOUND';
+  end if;
   update public.whatsapp_messages
      set media_upload_id = p_upload_id, media_status = 'STORED', media_id = null
    where id = p_message_id;

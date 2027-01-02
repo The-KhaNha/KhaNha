@@ -4,11 +4,13 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DomainEvent } from '../../src/jobs/runner';
 import { supabaseAdmin } from '../../src/utils/supabase';
+import { expectError } from '../setup/helpers';
 import {
   app,
   as,
   drain,
   log,
+  numberId,
   sender,
   server,
   slug,
@@ -200,6 +202,92 @@ describe('the shared KhaNha number', () => {
         .from('stores')
         .update({ whatsapp_status: 'OFF' })
         .eq('id', store.b)
+        .throwOnError();
+      app.invalidate();
+    }
+  });
+
+  it("refuses a reply that the café prefix would push past WhatsApp's limit (D6)", async () => {
+    const from = sender();
+    await toShared(from, { replyId: `STORE:${store.b}` });
+    await toShared(from, { replyId: 'CHAT' });
+    await toShared(from, { text: 'Hello' });
+    const { data: chat } = await supabaseAdmin
+      .from('whatsapp_chats')
+      .select('id')
+      .eq('store_id', store.b)
+      .eq('wa_id', from)
+      .single()
+      .throwOnError();
+    const res = await request(server)
+      .post(`/api/stores/${store.b}/chats/${chat.id}/messages`)
+      .set(as(staffB))
+      .send({ body: 'x'.repeat(4096) });
+    expectError(res, 400, 'VALIDATION_ERROR');
+  });
+
+  it('sends a message to the café the customer chose by the time it is handled, not when it arrived', async () => {
+    const from = sender();
+    await toShared(from, { replyId: `STORE:${store.b}` });
+    // Recorded for café B (its route then)...
+    await request(server)
+      .post('/api/fake-whatsapp/inbound')
+      .send({ phoneNumberId: platform, from, text: 'second thoughts' })
+      .expect(200);
+    // ...then the customer's choice moves before the job runs: the message follows it.
+    await supabaseAdmin
+      .from('whatsapp_routes')
+      .update({ store_id: store.a })
+      .eq('phone_number_id', platform)
+      .eq('wa_id', from)
+      .throwOnError();
+    await supabaseAdmin
+      .from('stores')
+      .update({ whatsapp_shared: true, whatsapp_status: 'OFF' })
+      .eq('id', store.a)
+      .throwOnError();
+    app.invalidate();
+    try {
+      await runAll();
+      const { data: messages } = await supabaseAdmin
+        .from('whatsapp_messages')
+        .select('store_id, body')
+        .eq('body', 'second thoughts')
+        .throwOnError();
+      expect(messages.map((m) => m.store_id)).toEqual([store.a]);
+    } finally {
+      await supabaseAdmin
+        .from('stores')
+        .update({ whatsapp_shared: false, whatsapp_status: 'LIVE' })
+        .eq('id', store.a)
+        .throwOnError();
+      app.invalidate();
+    }
+  });
+
+  it("keeps a customer's café when another café merely holds the shared number's id without being LIVE", async () => {
+    const from = sender();
+    await toShared(from, { replyId: `STORE:${store.b}` });
+    await supabaseAdmin
+      .from('stores')
+      .update({ whatsapp_phone_number_id: platform, whatsapp_status: 'OFF' })
+      .eq('id', store.a)
+      .throwOnError();
+    app.invalidate();
+    try {
+      await toShared(from, { text: 'still B?' });
+      const { data: event } = await supabaseAdmin
+        .from('whatsapp_events')
+        .select('store_id')
+        .eq('body', 'still B?')
+        .single()
+        .throwOnError();
+      expect(event.store_id).toBe(store.b);
+    } finally {
+      await supabaseAdmin
+        .from('stores')
+        .update({ whatsapp_phone_number_id: numberId.a, whatsapp_status: 'LIVE' })
+        .eq('id', store.a)
         .throwOnError();
       app.invalidate();
     }

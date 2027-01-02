@@ -199,6 +199,32 @@ export async function completeUpload(
   return getUpload(owner, row.id);
 }
 
+/**
+ * A private original the API writes itself (a customer's WhatsApp photo, P16 PR 06), reserved as a PENDING upload of no
+ * one before its bytes are written: bytes a crash leaves behind then belong to an upload the nightly sweep removes.
+ */
+export async function reservePrivateOriginal(upload: {
+  id: string;
+  storeId: string;
+  key: string;
+  contentType: MediaContentType;
+  byteSize: number;
+}): Promise<void> {
+  await supabaseAdmin
+    .from('media_uploads')
+    .insert({
+      id: upload.id,
+      store_id: upload.storeId,
+      original_key: upload.key,
+      content_type: upload.contentType,
+      byte_size: upload.byteSize,
+      status: 'PENDING',
+      visibility: 'PRIVATE',
+      created_by: null,
+    })
+    .throwOnError();
+}
+
 /** One variant the pipeline wrote: its key and its real size. */
 export type MediaVariant = { width: number; height: number; key: string };
 

@@ -1112,12 +1112,17 @@ flowchart LR
 **The shared number (P16, [ADR-013](adr/013-whatsapp-cloud-api.md#amendment-2-january-2027-a-shared-khanha-number)).**
 A café answers on its own `LIVE` number, else on the platform's KhaNha number when an admin put it there
 (`domain/whatsappNumber.ts`). On the shared number `record_whatsapp_event` takes the store from `whatsapp_routes`
-while that café is still on the number and `ACTIVE`; otherwise the event has no store and the worker's `pickCafe`
-(`services/whatsappPicker.service.ts`) chooses one: a café tapped in the current list, or the slug in brackets that its
-chat link typed in. The slug is read only while no café is remembered. Anything else gets "Which café?" (9 a page, then **More cafés**). The list holds the `ACTIVE` cafés
+while that café is still on the number, `ACTIVE` and not `LIVE` on its own (a café holding the shared number's own id
+wins only while `LIVE`); otherwise the event has no store. When the worker handles it, `routeNow` reads the route again
+(after the customer's earlier messages, so a photo sent just after another café's link goes to that café), and
+`pickCafe` (`services/whatsappPicker.service.ts`) runs when there is no café, the remembered one no longer answers
+there, or the message's link names another café: a café tapped in the current list, or the slug in brackets that its
+chat link typed in (which also moves a customer who had a café; their staff chat goes back to the bot). Anything else gets "Which café?" (9 a page, then **More cafés**). The list holds the `ACTIVE` cafés
 on the shared number with no `LIVE` number of their own and `whatsapp_chat` on. **Switch café** deletes the route and
 asks again; a chat the staff have goes back to the bot first, since one thread talks to one café at a time. Staff
-replies from the shared number start with `*<café name>:*`. A `LINK` code sent there links the account but chooses no
+replies from the shared number start with `*<café name>:*`, counted within WhatsApp's limits (a reply the name would
+push past them is 400 `VALIDATION_ERROR`). Order updates for a café on the shared number are queued too
+(`create_notification`) and sent from it. A `LINK` code sent there links the account but chooses no
 café.
 
 With the inbox on and an own number the customer chooses; with neither the button is not offered. While the staff

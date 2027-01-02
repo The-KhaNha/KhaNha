@@ -542,10 +542,23 @@ describe('ChatThread', () => {
     it('offers a retry when the photo failed, and a way to take it off', () => {
       photo.current = { ...photo.current, status: 'failed', error: 'It broke.' };
       open();
+      // Words alone never go out in place of the failed photo.
+      fireEvent.change(screen.getByLabelText('Caption'), { target: { value: 'Here' } });
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
       expect(photo.current.retry).toHaveBeenCalled();
       fireEvent.click(screen.getByRole('button', { name: 'Remove the photo' }));
       expect(photo.current.cancel).toHaveBeenCalled();
+    });
+
+    it('holds Send while words typed before the photo are longer than a caption can be', () => {
+      photo.current = { ...photo.current, status: 'ready', preview: 'blob:p', uploadId: 'u1' };
+      open();
+      fireEvent.change(screen.getByLabelText('Caption'), { target: { value: 'x'.repeat(1025) } });
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'A caption can be 1024 characters at most.',
+      );
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     });
 
     it('offers a photo on a chat that can be answered', () => {
