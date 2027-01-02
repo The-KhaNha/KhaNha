@@ -21,7 +21,8 @@ alter table public.whatsapp_messages
   add column media_id text check (char_length(media_id) <= 256),
   add column media_status text check (media_status in ('PENDING', 'FAILED', 'STORED')),
   add column media_upload_id uuid references public.media_uploads (id) on delete set null,
-  add constraint whatsapp_messages_media_status_check
+  -- Named apart from media_status's own check, which Postgres names whatsapp_messages_media_status_check.
+  add constraint whatsapp_messages_media_kind_check
     check ((kind in ('image', 'sticker')) = (media_status is not null)),
   add constraint whatsapp_messages_media_upload_check
     check (media_upload_id is null or media_status = 'STORED');
