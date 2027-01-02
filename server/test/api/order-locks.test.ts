@@ -45,16 +45,20 @@ describe('ordering inside the database', () => {
   it('every function that marks analytics days takes the store analytics lock before it inserts', () => {
     const rows = localSql<{ name: string; src: string }>(
       `select proname as name, prosrc as src from pg_proc
-        where pronamespace = 'public'::regnamespace and lower(prosrc) like '%insert into public.analytics_dirty%'`,
+        where pronamespace = 'public'::regnamespace and lower(prosrc) ~ 'insert\\s+into\\s+public\\.analytics_dirty'`,
     );
-    expect(rows.map((r) => r.name).sort()).toEqual([
-      'mark_analytics_dirty',
-      'mark_analytics_moved_day',
-      'mark_analytics_order',
-    ]);
+    // Each writer's store id, as its lock key spells it: a key on anything else locks the wrong thing.
+    const storeIds: Record<string, string> = {
+      mark_analytics_dirty: 'id',
+      mark_analytics_moved_day: 'new.store_id',
+      mark_analytics_order: 'store_id',
+    };
+    expect(rows.map((r) => r.name).sort()).toEqual(Object.keys(storeIds).sort());
     for (const { name, src } of rows) {
       const flat = src.replace(/\s+/g, ' ').toLowerCase();
-      const lock = flat.indexOf("pg_advisory_xact_lock(hashtextextended('analytics_dirty:'");
+      const lock = flat.indexOf(
+        `pg_advisory_xact_lock(hashtextextended('analytics_dirty:' || ${storeIds[name]}::text, 0))`,
+      );
       expect(lock, name).toBeGreaterThan(-1);
       expect(lock, name).toBeLessThan(flat.indexOf('insert into public.analytics_dirty'));
     }
