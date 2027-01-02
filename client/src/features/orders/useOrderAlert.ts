@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Order } from '../../types/api';
 import { newPlacedOrders } from './staffBoardRules';
 import { buzz } from '../../lib/buzz';
+import { alertKnown } from './boardMemory';
 
 type AudioContextCtor = typeof AudioContext;
 
@@ -54,32 +55,27 @@ function playChime(ctx: AudioContext): void {
  * switch on creates the AudioContext, and when the saved choice is on after a reload the first tap or key press anywhere
  * does (until then the switch shows on but the chime is silent).
  */
-export function useOrderAlert(orders: Order[] | null) {
+export function useOrderAlert(orders: Order[] | null, storeId: string | undefined) {
   const [on, setOn] = useState(() => audioContextCtor() !== undefined && savedOn());
   const ctx = useRef<AudioContext | null>(null);
-  // The ids the previous poll held; null until the first load, whose orders are never "new".
-  const known = useRef<ReadonlySet<string> | null>(null);
-  // The store those ids belong to: switching store (/staff/:storeSlug, the page stays mounted) starts afresh, or every
-  // order already waiting there would ring as new.
-  const knownStore = useRef<string | null>(null);
+  // The list already looked at: a switch of store must not file the last store's list under the new one.
+  const handled = useRef<Order[] | null>(null);
   const onRef = useRef(on);
   useEffect(() => {
     onRef.current = on;
   });
 
   useEffect(() => {
-    if (!orders) return;
-    const store = orders[0]?.store.id;
-    if (store && store !== knownStore.current) {
-      if (knownStore.current !== null) known.current = null;
-      knownStore.current = store;
-    }
-    const fresh = newPlacedOrders(known.current, orders);
-    known.current = new Set(orders.map((o) => o.id));
+    if (!orders || !storeId || orders === handled.current) return;
+    handled.current = orders;
+    // Kept outside the component, per store: the first load of a store is never "new", and an order that arrived while
+    // another page was up still rings.
+    const fresh = newPlacedOrders(alertKnown.get(storeId) ?? null, orders);
+    alertKnown.set(storeId, new Set(orders.map((o) => o.id)));
     if (fresh.length === 0 || !onRef.current) return;
     if (ctx.current) playChime(ctx.current);
     buzz([200, 100, 200]);
-  }, [orders]);
+  }, [orders, storeId]);
 
   // Release the audio device when the board unmounts; a reopened board makes a fresh context on its next tap.
   useEffect(
@@ -93,19 +89,21 @@ export function useOrderAlert(orders: Order[] | null) {
   const start = useCallback(() => {
     const Ctor = audioContextCtor();
     if (Ctor && !ctx.current) ctx.current = new Ctor();
-    void ctx.current?.resume();
+    return ctx.current?.resume();
   }, []);
 
-  // Restored on after a reload: no gesture yet, so the first one anywhere starts the audio.
+  // Restored on after a reload: no gesture yet, so the first one anywhere starts the audio. WebKit lets audio start only
+  // while a tap is still fresh (`isActive`, not `hasBeenActive`), and a refused resume() stays pending, so the listeners
+  // stay until it resolves. `pointerup` is there because a touch's `pointerdown` does not count as a gesture.
   useEffect(() => {
     if (!on || ctx.current) return;
-    const events = ['pointerdown', 'keydown'] as const;
-    const go = () => {
-      events.forEach((e) => window.removeEventListener(e, go));
-      start();
-    };
+    const events = ['pointerdown', 'pointerup', 'keydown'] as const;
+    const stop = () => events.forEach((e) => window.removeEventListener(e, go));
+    const go = () => void start()?.then(stop);
     events.forEach((e) => window.addEventListener(e, go));
-    return () => events.forEach((e) => window.removeEventListener(e, go));
+    // A page reached by a tap (board to chats) may start at once.
+    if (navigator.userActivation?.isActive) go();
+    return stop;
   }, [on, start]);
 
   const toggle = useCallback(

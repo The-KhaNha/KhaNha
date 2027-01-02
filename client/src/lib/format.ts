@@ -62,16 +62,22 @@ export function formatDayTime(
   t: Translate = interpolate,
 ): string {
   const date = typeof input === 'string' ? new Date(input) : input;
+  return `${formatDayLabel(date, now, t)}, ${formatTime(date)}`;
+}
+
+/** "Today" · "Yesterday" · "19 Sep" · "19 Sep 2025" */
+export function formatDayLabel(
+  input: string | Date,
+  now: Date = new Date(),
+  t: Translate = interpolate,
+): string {
+  const date = typeof input === 'string' ? new Date(input) : input;
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-
-  let day: string;
-  if (isSameDay(date, now)) day = t('Today');
-  else if (isSameDay(date, yesterday)) day = t('Yesterday');
-  else if (date.getFullYear() === now.getFullYear()) day = dayFormatter.format(date);
-  else day = dayYearFormatter.format(date);
-
-  return `${day}, ${formatTime(date)}`;
+  if (isSameDay(date, now)) return t('Today');
+  if (isSameDay(date, yesterday)) return t('Yesterday');
+  if (date.getFullYear() === now.getFullYear()) return dayFormatter.format(date);
+  return dayYearFormatter.format(date);
 }
 
 /** "~10–15 min" */

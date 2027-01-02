@@ -795,7 +795,14 @@ const hi: Record<string, string> = {
   "Messages didn't refresh": 'संदेश ताज़ा नहीं हुए',
   "Can't load the WhatsApp chats": 'व्हाट्सऐप चैट लोड नहीं हो पाईं',
   'WhatsApp ({n})': 'व्हाट्सऐप ({n})',
-  'Opening the chats…': 'चैट खुल रही हैं…',
+  'With you': 'आपके पास',
+  'Bot: {message}': 'बॉट: {message}',
+  'Load earlier': 'पुराने मैसेज दिखाएँ',
+  'New order: open the board': 'नया ऑर्डर: बोर्ड खोलें',
+  "Can't check for new orders": 'नए ऑर्डर जाँचे नहीं जा सके',
+  'New messages': 'नए मैसेज',
+  'Pick a chat to read it': 'पढ़ने के लिए कोई चैट चुनें',
+  'The WhatsApp inbox is off': 'व्हाट्सऐप इनबॉक्स बंद है',
   'WhatsApp customer': 'व्हाट्सऐप ग्राहक',
   'Loading chats': 'चैट लोड हो रही हैं',
   "Chats didn't load": 'चैट लोड नहीं हुईं',
@@ -832,8 +839,8 @@ const hi: Record<string, string> = {
   'Order notes': 'ऑर्डर नोट',
   'On: customers can add a note to an order or a line (“less spicy”). A pre-order also needs its own switch on.':
     'चालू: ग्राहक ऑर्डर या किसी आइटम के साथ नोट लिख सकते हैं (“कम तीखा”)। प्री-ऑर्डर में उसका अपना स्विच भी चालू होना चाहिए।',
-  'On: customers who tap “Message the café” on WhatsApp write to the WhatsApp tab of the board.':
-    'चालू: व्हाट्सऐप पर “कैफ़े को मैसेज करें” दबाने वाले ग्राहक बोर्ड के व्हाट्सऐप टैब में लिखते हैं।',
+  'On: customers who tap “Message the café” on WhatsApp write to the café’s WhatsApp chats, opened from the board.':
+    'चालू: व्हाट्सऐप पर “कैफ़े को मैसेज करें” दबाने वाले ग्राहक कैफ़े की व्हाट्सऐप चैट में लिखते हैं, जो बोर्ड से खुलती हैं।',
   "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.":
     'इस ग्राहक के लिखे 24 घंटे से ज़्यादा हो गए, इसलिए व्हाट्सऐप जवाब नहीं पहुँचाएगा।',
   'This café is not on WhatsApp yet.': 'यह कैफ़े अभी व्हाट्सऐप पर नहीं है।',

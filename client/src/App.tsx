@@ -76,6 +76,9 @@ const DisplayPage = lazy(() => import('./pages/Display').then((m) => ({ default:
 const StaffDashboardPage = lazy(() =>
   import('./pages/StaffDashboard').then((m) => ({ default: m.StaffDashboardPage })),
 );
+const StaffChatsPage = lazy(() =>
+  import('./pages/StaffChats').then((m) => ({ default: m.StaffChatsPage })),
+);
 const StaffStoresPage = lazy(() =>
   import('./pages/Manage').then((m) => ({ default: m.StaffStoresPage })),
 );
@@ -148,7 +151,12 @@ function AppShell() {
         {/* The admin console keeps one boundary for all its sections (it holds their shared settings read and puts a
             boundary around each section itself), so a switch between sections does not remount it. */}
         <PageBoundary
-          key={pathname === '/admin' || pathname.startsWith('/admin/') ? '/admin' : pathname}
+          key={
+            pathname === '/admin' || pathname.startsWith('/admin/')
+              ? '/admin'
+              : // The chats page too: opening a chat must not remount it (its list, pages and scroll).
+                pathname.replace(/^(\/staff\/[^/]+\/chats)\/.*/, '$1')
+          }
         >
           <Routes>
             <Route path="/" element={<StoreListPage />} />
@@ -223,6 +231,19 @@ function AppShell() {
                 </RequireMembership>
               }
             />
+            {['/staff/:storeSlug/chats', '/staff/:storeSlug/chats/:chatId'].map((path) => (
+              <Route
+                key={path}
+                path={path}
+                element={
+                  <RequireMembership>
+                    <LangGate>
+                      <StaffChatsPage />
+                    </LangGate>
+                  </RequireMembership>
+                }
+              />
+            ))}
             <Route
               path="/staff/:storeSlug/manage/*"
               element={

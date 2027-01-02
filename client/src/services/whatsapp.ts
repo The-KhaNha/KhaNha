@@ -64,14 +64,18 @@ export async function setStoreWhatsApp(
 
 const chats = (storeId: string, path = '') => `/stores/${encodeURIComponent(storeId)}/chats${path}`;
 
-/** The store's WhatsApp inbox: whether it is on, and the chats handed to its staff (P7-B.3b). */
-export const fetchChats = (storeId: string) =>
-  request<{ inbox: boolean; chats: WhatsAppChat[]; nextCursor: string | null }>(chats(storeId));
+const olderThan = (before?: string) => (before ? `?before=${encodeURIComponent(before)}` : '');
 
-/** One chat with its newest messages, oldest first. */
-export const fetchChatThread = (storeId: string, chatId: string) =>
+/** One page of the store's chats, and whether its inbox is on; `before` is the previous page's `nextCursor`. */
+export const fetchChats = (storeId: string, before?: string) =>
+  request<{ inbox: boolean; chats: WhatsAppChat[]; nextCursor: string | null }>(
+    chats(storeId, olderThan(before)),
+  );
+
+/** One chat with its newest messages (or those before the ISO time `before`), oldest first. */
+export const fetchChatThread = (storeId: string, chatId: string, before?: string) =>
   request<{ chat: WhatsAppChat; messages: WhatsAppChatMessage[] }>(
-    chats(storeId, `/${encodeURIComponent(chatId)}/messages`),
+    chats(storeId, `/${encodeURIComponent(chatId)}/messages${olderThan(before)}`),
   );
 
 /** A staff reply, sent from the café's number. */

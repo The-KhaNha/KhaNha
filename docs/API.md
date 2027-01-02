@@ -2298,7 +2298,7 @@ named by `customerName` (WhatsApp's profile name) and the order's pickup token.
 
 - `GET /stores/:storeId/chats?before=`: 200 `{ inbox: boolean, chats: WhatsAppChatDto[], nextCursor: string | null }`.
   `inbox` is false (`chats` empty, `nextCursor` null) unless `whatsapp_chat` is on, the store's number is `LIVE` and
-  `whatsappInboxEnabled`; the board shows its WhatsApp tab only while it is true. Every chat of the store, whatever its
+  `whatsappInboxEnabled`; the board shows its WhatsApp link only while it is true. Every chat of the store, whatever its
   `mode`, the customer's latest message first, 100 a page. `nextCursor` (`<ISO time>_<uuid>`) is null on the last page;
   pass it as `before` for the next one. A malformed `before`, or one whose time is not a real time, is 400
   `VALIDATION_ERROR`. The first page also carries the chats the staff have (`mode: STAFF`, up to 100: a chat goes back
