@@ -64,7 +64,7 @@ export function selectOrders() {
        estimated_ready_at, created_at, updated_at, user_id, store_id, store_name, hold_expires_at, pickup_token,
        acceptance_deadline, status_reason, promised_ready_at, sla_breached_at, ready_at, pickup_deadline,
        window_run_id, pickup_from, pickup_until, pickup_verified_at,
-       store:stores!inner (slug, brand_id),
+       store:stores!inner (slug, brand_id, timezone),
        window_run:order_window_runs (cutoff_at, cancel_until, window:order_windows (name)),
        payment:payments (state, provider, gateway_order_id),
        refunds (amount_paise, state, reason, gateway_refund_id, created_at, processed_at),
@@ -376,6 +376,7 @@ export function toStoreDto(
     whatsapp: whatsappOf(store),
     allowOrderNotes: store.allow_order_notes,
     rating,
+    timezone: store.timezone,
   };
 }
 
@@ -541,7 +542,12 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
     estimatedReadyAt: toIso(order.estimated_ready_at),
     createdAt: toIso(order.created_at),
     updatedAt: toIso(order.updated_at),
-    store: { id: order.store_id, name: order.store_name, slug: order.store.slug },
+    store: {
+      id: order.store_id,
+      name: order.store_name,
+      slug: order.store.slug,
+      timezone: order.store.timezone,
+    },
     items: order.order_items.map(toOrderItemDto),
     holdExpiresAt:
       order.status === 'PENDING_PAYMENT' && order.hold_expires_at

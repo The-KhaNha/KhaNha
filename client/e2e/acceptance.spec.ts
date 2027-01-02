@@ -30,7 +30,7 @@ const awaiting: Order = {
   pickup: { token: 'A-017', code: null, qrPayload: null },
   createdAt: now,
   updatedAt: now,
-  store: { id: store.id, name: store.name, slug: store.slug },
+  store: { id: store.id, name: store.name, slug: store.slug, timezone: store.timezone },
   items: [
     {
       id: 'l1',

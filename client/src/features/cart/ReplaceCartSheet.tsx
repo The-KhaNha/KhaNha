@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '../../components/Button';
 import { formatDayTime } from '../../lib/format';
+import { useStoreZone } from '../../lib/storeTimeZone';
 import { useT, type Translate } from '../../lib/i18n';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { useBackToClose } from '../../lib/useBackToClose';
@@ -27,11 +28,11 @@ type ReplaceCartSheetProps = {
 );
 
 /** "Ramen night, pickup 25 Dec, 7:30 PM", or "now" for an ordinary cart. */
-function runText(run: CartRun | null, t: Translate): string {
+function runText(run: CartRun | null, t: Translate, timeZone?: string): string {
   return run
     ? t('{name}, pickup {when}', {
         name: run.name,
-        when: formatDayTime(run.pickupFrom, undefined, t),
+        when: formatDayTime(run.pickupFrom, undefined, t, timeZone),
       })
     : t('now');
 }
@@ -44,6 +45,8 @@ function runText(run: CartRun | null, t: Translate): string {
 export function ReplaceCartSheet(props: ReplaceCartSheetProps) {
   const { onReplace, onKeep } = props;
   const t = useT();
+  // Both runs are the one store's: its zone, as the rest of the page shows its times.
+  const zone = useStoreZone();
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, true);
   // Back keeps the cart, as dismissing the question does.
@@ -91,8 +94,8 @@ export function ReplaceCartSheet(props: ReplaceCartSheetProps) {
             ? t(
                 'Your cart is for {from}. This item is for {to}. Place your cart first, or clear it to add this.',
                 {
-                  from: runText(props.runs.from, t),
-                  to: runText(props.runs.to, t),
+                  from: runText(props.runs.from, t, zone),
+                  to: runText(props.runs.to, t, zone),
                 },
               )
             : `Your cart has items from ${props.fromName}. Adding from ${props.toName} replaces them.`}

@@ -39,6 +39,7 @@ import { useSettleCheckout } from '../features/checkout/useSettleCheckout';
 import { WhatsAppAsk } from '../features/whatsapp/WhatsAppAsk';
 import { APP_TITLE } from '../config/app';
 import { buzz } from '../lib/buzz';
+import { StoreTimeZoneProvider } from '../lib/storeTimeZone';
 
 export function OrderPage() {
   const { id } = useParams<{ id: string }>();
@@ -101,150 +102,152 @@ export function OrderPage() {
   const entries = timelineEntries(order);
 
   return (
-    <div className="space-y-4 pt-4" data-testid="journey-order-status" data-status={order.status}>
-      {/* The sheet and its button leave with the cancel, so a screen reader would hear nothing of it. */}
-      <p role="status" className="sr-only">
-        {order.status === 'CANCELLED' && firstStatus !== 'CANCELLED' && 'Order cancelled'}
-      </p>
-      {/* Keyed on status so each state plays its entrance once when a poll changes it. */}
-      <OrderHero
-        key={order.status}
-        entrance={firstStatus !== null && order.status !== firstStatus}
-        order={order}
-        onReorder={() => void reorder(order)}
-        reordering={reorderingId === order.id}
-      />
-
-      {error && !isWatched(order.status) ? (
-        // A finished order is not polled, so nothing but this would read it again.
-        <div role="status" className="text-center text-caption text-muted">
-          We couldn&rsquo;t refresh this order.{' '}
-          <Button variant="ghost" onClick={retry}>
-            Try again
-          </Button>
-        </div>
-      ) : (
-        error && (
-          <p
-            role="status"
-            className="rounded-2xl bg-gold-50 px-4 py-2.5 text-center text-caption font-semibold text-gold-700 animate-fade-in"
-          >
-            Live updates paused — reconnecting…
-          </p>
-        )
-      )}
-
-      {isAwaitingPayment(order.status) && <PaymentStep order={order} onOrder={showOrder} />}
-
-      <PickupCard order={order} />
-
-      <CancelOrder
-        order={order}
-        onCancelled={(cancelled) => {
-          mutate((held) => ({ ...held, ...cancelled, cancel: null }));
-          // For the timeline's "Cancelled" line, which the answer does not carry.
-          retry();
-        }}
-        onRefused={retry}
-      />
-
-      {order.status === 'COLLECTED' && (
-        <ReviewCard
+    <StoreTimeZoneProvider value={order.store.timezone}>
+      <div className="space-y-4 pt-4" data-testid="journey-order-status" data-status={order.status}>
+        {/* The sheet and its button leave with the cancel, so a screen reader would hear nothing of it. */}
+        <p role="status" className="sr-only">
+          {order.status === 'CANCELLED' && firstStatus !== 'CANCELLED' && 'Order cancelled'}
+        </p>
+        {/* Keyed on status so each state plays its entrance once when a poll changes it. */}
+        <OrderHero
+          key={order.status}
+          entrance={firstStatus !== null && order.status !== firstStatus}
           order={order}
-          onSent={(review) => {
-            mutate((held) => ({ ...held, review }));
-            // The café's stars and list are read again when their pages mount; only this order is on screen.
+          onReorder={() => void reorder(order)}
+          reordering={reorderingId === order.id}
+        />
+
+        {error && !isWatched(order.status) ? (
+          // A finished order is not polled, so nothing but this would read it again.
+          <div role="status" className="text-center text-caption text-muted">
+            We couldn&rsquo;t refresh this order.{' '}
+            <Button variant="ghost" onClick={retry}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          error && (
+            <p
+              role="status"
+              className="rounded-2xl bg-gold-50 px-4 py-2.5 text-center text-caption font-semibold text-gold-700 animate-fade-in"
+            >
+              Live updates paused — reconnecting…
+            </p>
+          )
+        )}
+
+        {isAwaitingPayment(order.status) && <PaymentStep order={order} onOrder={showOrder} />}
+
+        <PickupCard order={order} />
+
+        <CancelOrder
+          order={order}
+          onCancelled={(cancelled) => {
+            mutate((held) => ({ ...held, ...cancelled, cancel: null }));
+            // For the timeline's "Cancelled" line, which the answer does not carry.
             retry();
           }}
           onRefused={retry}
         />
-      )}
 
-      {asksForPushOnOrder(order.status) && <PushAsk />}
-      {!isTerminal(order.status) && <WhatsAppAsk storeId={order.store.id} orderId={order.id} />}
-
-      <Card padding="lg">
-        <StatusTracker status={order.status} />
-        <dl className="mt-6 grid grid-cols-2 gap-3 border-t border-line/70 pt-5">
-          <div>
-            <dt className="eyebrow text-muted">{amountLabel(order)}</dt>
-            <dd className="mt-1.5">
-              <Price value={order.total} className="text-xl font-extrabold leading-none" />
-            </dd>
-          </div>
-          {/* A pickup window is two times: its own row, so neither breaks in half on a phone. */}
-          <div className={cn(when.until && 'col-span-2')}>
-            <dt className="eyebrow text-muted">{when.label}</dt>
-            <dd className="mt-1.5 text-xl font-extrabold leading-none">
-              {when.until ? (
-                <PickupWindow from={when.iso} until={when.until} />
-              ) : (
-                <TimeText iso={when.iso} />
-              )}
-            </dd>
-          </div>
-        </dl>
-      </Card>
-
-      {entries.length > 0 && (
-        <Card padding="lg">
-          <h3 className="eyebrow text-muted">Timeline</h3>
-          {/* An order older than the 30 days events are kept has none: the moment it stores itself stands in. */}
-          <div className="mt-3">
-            <OrderTimeline entries={entries} audience="customer" />
-          </div>
-        </Card>
-      )}
-
-      <Card padding="lg">
-        <h3 className="eyebrow text-muted">Receipt</h3>
-        <ul className="mt-3 divide-y divide-line/70">
-          {order.items.map((item) => (
-            <li
-              key={item.id}
-              className="flex items-baseline justify-between gap-3 py-2.5 text-body first:pt-0 last:pb-0"
-            >
-              <span className="min-w-0 wrap-anywhere">
-                <span className="font-bold tabular-nums">{item.quantity} ×</span> {item.name}
-                {orderLineOptions(item) && (
-                  <span className="block text-caption text-muted">{orderLineOptions(item)}</span>
-                )}
-                {item.note && (
-                  <span className="block text-caption text-muted">
-                    <bdi>{item.note}</bdi>
-                  </span>
-                )}
-              </span>
-              <Price value={item.lineTotal} className="shrink-0 font-semibold" />
-            </li>
-          ))}
-        </ul>
-        <div className="mt-3 flex items-baseline justify-between border-t border-line/70 pt-3">
-          <span className="font-bold">Total</span>
-          <Price value={order.total} className="text-lg font-extrabold" />
-        </div>
-        {order.note && (
-          <div className="mt-4 flex items-start gap-2.5 rounded-2xl bg-gold-50 px-4 py-3 text-sm text-gold-700">
-            <MessageSquareText className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            <p className="min-w-0 wrap-anywhere">
-              <span className="font-bold">Note:</span> <bdi>{order.note}</bdi>
-            </p>
-          </div>
+        {order.status === 'COLLECTED' && (
+          <ReviewCard
+            order={order}
+            onSent={(review) => {
+              mutate((held) => ({ ...held, review }));
+              // The café's stars and list are read again when their pages mount; only this order is on screen.
+              retry();
+            }}
+            onRefused={retry}
+          />
         )}
-      </Card>
 
-      {order.status === 'COLLECTED' && <ReportProblem order={order} />}
+        {asksForPushOnOrder(order.status) && <PushAsk />}
+        {!isTerminal(order.status) && <WhatsAppAsk storeId={order.store.id} orderId={order.id} />}
 
-      <p className="wrap-anywhere pb-2 text-center text-caption text-muted">
-        {HIDDEN_STATUSES.includes(order.status) ? 'Started' : 'Placed'}{' '}
-        <TimeText
-          iso={HIDDEN_STATUSES.includes(order.status) ? order.createdAt : placedAt(order)}
-          withDay
-        />{' '}
-        · Picking up as <bdi>{order.customerName}</bdi>
-      </p>
-      {replace && <ReplaceCartSheet {...replace} />}
-    </div>
+        <Card padding="lg">
+          <StatusTracker status={order.status} />
+          <dl className="mt-6 grid grid-cols-2 gap-3 border-t border-line/70 pt-5">
+            <div>
+              <dt className="eyebrow text-muted">{amountLabel(order)}</dt>
+              <dd className="mt-1.5">
+                <Price value={order.total} className="text-xl font-extrabold leading-none" />
+              </dd>
+            </div>
+            {/* A pickup window is two times: its own row, so neither breaks in half on a phone. */}
+            <div className={cn(when.until && 'col-span-2')}>
+              <dt className="eyebrow text-muted">{when.label}</dt>
+              <dd className="mt-1.5 text-xl font-extrabold leading-none">
+                {when.until ? (
+                  <PickupWindow from={when.iso} until={when.until} />
+                ) : (
+                  <TimeText iso={when.iso} />
+                )}
+              </dd>
+            </div>
+          </dl>
+        </Card>
+
+        {entries.length > 0 && (
+          <Card padding="lg">
+            <h3 className="eyebrow text-muted">Timeline</h3>
+            {/* An order older than the 30 days events are kept has none: the moment it stores itself stands in. */}
+            <div className="mt-3">
+              <OrderTimeline entries={entries} audience="customer" />
+            </div>
+          </Card>
+        )}
+
+        <Card padding="lg">
+          <h3 className="eyebrow text-muted">Receipt</h3>
+          <ul className="mt-3 divide-y divide-line/70">
+            {order.items.map((item) => (
+              <li
+                key={item.id}
+                className="flex items-baseline justify-between gap-3 py-2.5 text-body first:pt-0 last:pb-0"
+              >
+                <span className="min-w-0 wrap-anywhere">
+                  <span className="font-bold tabular-nums">{item.quantity} ×</span> {item.name}
+                  {orderLineOptions(item) && (
+                    <span className="block text-caption text-muted">{orderLineOptions(item)}</span>
+                  )}
+                  {item.note && (
+                    <span className="block text-caption text-muted">
+                      <bdi>{item.note}</bdi>
+                    </span>
+                  )}
+                </span>
+                <Price value={item.lineTotal} className="shrink-0 font-semibold" />
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 flex items-baseline justify-between border-t border-line/70 pt-3">
+            <span className="font-bold">Total</span>
+            <Price value={order.total} className="text-lg font-extrabold" />
+          </div>
+          {order.note && (
+            <div className="mt-4 flex items-start gap-2.5 rounded-2xl bg-gold-50 px-4 py-3 text-sm text-gold-700">
+              <MessageSquareText className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <p className="min-w-0 wrap-anywhere">
+                <span className="font-bold">Note:</span> <bdi>{order.note}</bdi>
+              </p>
+            </div>
+          )}
+        </Card>
+
+        {order.status === 'COLLECTED' && <ReportProblem order={order} />}
+
+        <p className="wrap-anywhere pb-2 text-center text-caption text-muted">
+          {HIDDEN_STATUSES.includes(order.status) ? 'Started' : 'Placed'}{' '}
+          <TimeText
+            iso={HIDDEN_STATUSES.includes(order.status) ? order.createdAt : placedAt(order)}
+            withDay
+          />{' '}
+          · Picking up as <bdi>{order.customerName}</bdi>
+        </p>
+        {replace && <ReplaceCartSheet {...replace} />}
+      </div>
+    </StoreTimeZoneProvider>
   );
 }
 

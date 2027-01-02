@@ -24,6 +24,7 @@ import { useRunClosed } from '../features/cart/useRunClosed';
 import { readReorderNotice } from '../features/cart/useReorder';
 import { useMenu } from '../features/menu/useMenu';
 import { cn } from '../lib/cn';
+import { StoreTimeZoneProvider } from '../lib/storeTimeZone';
 
 export function CartPage() {
   const lines = useCartStore(selectLines);
@@ -38,7 +39,7 @@ export function CartPage() {
   const location = useLocation();
   const navigate = useNavigate();
   // Loading the menu here refreshes each line's stock limit (never its price), so problems show before checkout.
-  useMenu();
+  const { menu } = useMenu();
   const handoff = useCartHandoff();
   const fromChat = (
     <>
@@ -87,109 +88,115 @@ export function CartPage() {
   }
 
   return (
-    <div className="pt-4 animate-fade-up">
-      {fromChat}
-      {notice.length > 0 && (
-        <ReorderNotice lines={notice} onDismiss={dismissNotice} className="mb-4" />
-      )}
+    <StoreTimeZoneProvider value={menu?.store.timezone}>
+      <div className="pt-4 animate-fade-up">
+        {fromChat}
+        {notice.length > 0 && (
+          <ReorderNotice lines={notice} onDismiss={dismissNotice} className="mb-4" />
+        )}
 
-      {storeName && <p className="eyebrow mb-2 wrap-anywhere text-muted">From {storeName}</p>}
-      {run && (
-        // A cart for a pre-order's pickup (P7-B.5); once its cutoff passes it can no longer be placed.
-        <p
-          role="status"
-          className={cn(
-            'mb-3 rounded-2xl px-4 py-2.5 text-sm',
-            closed ? 'bg-gold-50 text-gold-700' : 'bg-brand-50 text-ink',
-          )}
-        >
-          <b>{run.name}</b>:{' '}
-          {closed ? (
-            'orders have closed. Clear your cart to order something else.'
-          ) : (
+        {storeName && <p className="eyebrow mb-2 wrap-anywhere text-muted">From {storeName}</p>}
+        {run && (
+          // A cart for a pre-order's pickup (P7-B.5); once its cutoff passes it can no longer be placed.
+          <p
+            role="status"
+            className={cn(
+              'mb-3 rounded-2xl px-4 py-2.5 text-sm',
+              closed ? 'bg-gold-50 text-gold-700' : 'bg-brand-50 text-ink',
+            )}
+          >
+            <b>{run.name}</b>:{' '}
+            {closed ? (
+              'orders have closed. Clear your cart to order something else.'
+            ) : (
+              <>
+                pickup <PickupWindow from={run.pickupFrom} until={run.pickupUntil} />
+              </>
+            )}
+          </p>
+        )}
+        <Card padding="none" className="px-4">
+          <ul className="divide-y divide-line/70">
+            {lines.map((line) => (
+              <CartItem key={line.lineKey} line={line} />
+            ))}
+          </ul>
+        </Card>
+
+        {/* Wraps at large text so "Clear cart" drops to its own line instead of off the screen. */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3">
+          <Link
+            to={menuHref}
+            className="inline-flex h-11 items-center gap-1 rounded-control px-2 text-body font-semibold text-brand-600 transition-colors hover:bg-brand-50 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            <Plus className="h-4 w-4" aria-hidden /> Continue shopping
+          </Link>
+          <Button variant="ghost-danger" onClick={clear}>
+            Clear cart
+          </Button>
+        </div>
+
+        <Card className="mt-4" padding="lg">
+          <dl className="space-y-2.5 text-body">
+            <div className="flex justify-between text-muted">
+              <dt>
+                Items <span className="tabular-nums">({count})</span>
+              </dt>
+              <dd>
+                <Price value={total} />
+              </dd>
+            </div>
+            <div className="flex items-baseline justify-between border-t border-line/70 pt-3">
+              <dt className="text-base font-bold">Total</dt>
+              <dd>
+                <Price value={total} className="text-number font-extrabold leading-none" />
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-3 inline-flex items-center gap-1.5 text-caption text-muted">
+            <Check className="h-3.5 w-3.5 text-success-500" strokeWidth={3} aria-hidden />
+            No taxes or hidden fees. You pay exactly this.
+          </p>
+          {flagged.length > 0 ? (
             <>
-              pickup <PickupWindow from={run.pickupFrom} until={run.pickupUntil} />
+              <Button
+                size="lg"
+                fullWidth
+                className="mt-5"
+                disabled
+                iconRight={<ArrowRight className="h-5 w-5" aria-hidden />}
+              >
+                Proceed to Checkout
+              </Button>
+              <p
+                role="status"
+                className="mt-3 flex items-start justify-center gap-1.5 text-center text-caption font-semibold text-brand-700"
+              >
+                <CircleAlert
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                  strokeWidth={2.5}
+                  aria-hidden
+                />
+                <span>
+                  {describeProblems(flagged, limits)} Fix {flagged.length === 1 ? 'it' : 'them'}{' '}
+                  above to continue.
+                </span>
+              </p>
             </>
-          )}
-        </p>
-      )}
-      <Card padding="none" className="px-4">
-        <ul className="divide-y divide-line/70">
-          {lines.map((line) => (
-            <CartItem key={line.lineKey} line={line} />
-          ))}
-        </ul>
-      </Card>
-
-      {/* Wraps at large text so "Clear cart" drops to its own line instead of off the screen. */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3">
-        <Link
-          to={menuHref}
-          className="inline-flex h-11 items-center gap-1 rounded-control px-2 text-body font-semibold text-brand-600 transition-colors hover:bg-brand-50 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-        >
-          <Plus className="h-4 w-4" aria-hidden /> Continue shopping
-        </Link>
-        <Button variant="ghost-danger" onClick={clear}>
-          Clear cart
-        </Button>
-      </div>
-
-      <Card className="mt-4" padding="lg">
-        <dl className="space-y-2.5 text-body">
-          <div className="flex justify-between text-muted">
-            <dt>
-              Items <span className="tabular-nums">({count})</span>
-            </dt>
-            <dd>
-              <Price value={total} />
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between border-t border-line/70 pt-3">
-            <dt className="text-base font-bold">Total</dt>
-            <dd>
-              <Price value={total} className="text-number font-extrabold leading-none" />
-            </dd>
-          </div>
-        </dl>
-        <p className="mt-3 inline-flex items-center gap-1.5 text-caption text-muted">
-          <Check className="h-3.5 w-3.5 text-success-500" strokeWidth={3} aria-hidden />
-          No taxes or hidden fees. You pay exactly this.
-        </p>
-        {flagged.length > 0 ? (
-          <>
-            <Button
+          ) : (
+            <ButtonLink
+              to="/checkout"
               size="lg"
               fullWidth
               className="mt-5"
-              disabled
               iconRight={<ArrowRight className="h-5 w-5" aria-hidden />}
             >
               Proceed to Checkout
-            </Button>
-            <p
-              role="status"
-              className="mt-3 flex items-start justify-center gap-1.5 text-center text-caption font-semibold text-brand-700"
-            >
-              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2.5} aria-hidden />
-              <span>
-                {describeProblems(flagged, limits)} Fix {flagged.length === 1 ? 'it' : 'them'} above
-                to continue.
-              </span>
-            </p>
-          </>
-        ) : (
-          <ButtonLink
-            to="/checkout"
-            size="lg"
-            fullWidth
-            className="mt-5"
-            iconRight={<ArrowRight className="h-5 w-5" aria-hidden />}
-          >
-            Proceed to Checkout
-          </ButtonLink>
-        )}
-      </Card>
-    </div>
+            </ButtonLink>
+          )}
+        </Card>
+      </div>
+    </StoreTimeZoneProvider>
   );
 }
 

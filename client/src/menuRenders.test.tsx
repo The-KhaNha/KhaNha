@@ -48,6 +48,7 @@ const menu: MenuResponse = {
   rules: { maxQuantityPerItem: 10, lowStockThreshold: 5 },
   store: {
     allowOrderNotes: true,
+    timezone: 'Asia/Kolkata',
     rating: null,
     id: 's1',
     slug: 'cafe',

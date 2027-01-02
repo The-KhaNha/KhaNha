@@ -266,6 +266,7 @@ describe('toStoreDto', () => {
       whatsapp: null,
       allowOrderNotes: true,
       rating: { value: 4.3, count: 12 },
+      timezone: 'Asia/Kolkata',
     });
   });
 

@@ -128,19 +128,15 @@ describe('refundLine', () => {
 
 describe('late and not collected (P5.9)', () => {
   const iso = '2026-12-21T08:15:00.000Z';
-  // The device's own zone: the expected clock is read off the local Date, not hard-coded to one zone.
-  const localClock = () => {
-    const d = new Date(iso);
-    const h = d.getHours() % 12 || 12;
-    return `${h}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
-  };
+  // A zone that neither the developers' hosts (IST) nor CI (UTC) run in: the device zone cannot pass.
+  const store = { timezone: 'America/Los_Angeles' };
 
-  it('says "Collect by" in the device zone while READY, and nothing otherwise', () => {
-    expect(collectByLine({ status: 'READY', pickupDeadline: iso })).toBe(
-      `Collect by ${localClock()}`,
+  it('says "Collect by" in the store\'s zone while READY, and nothing otherwise', () => {
+    expect(collectByLine({ status: 'READY', pickupDeadline: iso, store })).toBe(
+      'Collect by 12:15 AM',
     );
-    expect(collectByLine({ status: 'READY', pickupDeadline: null })).toBeNull();
-    expect(collectByLine({ status: 'COLLECTED', pickupDeadline: iso })).toBeNull();
+    expect(collectByLine({ status: 'READY', pickupDeadline: null, store })).toBeNull();
+    expect(collectByLine({ status: 'COLLECTED', pickupDeadline: iso, store })).toBeNull();
   });
 
   it('offers the late cancel only after a breach, while PLACED or PREPARING, and while the server offers a cancel', () => {

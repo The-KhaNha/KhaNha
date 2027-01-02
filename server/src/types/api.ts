@@ -147,6 +147,8 @@ export interface StoreDto {
   allowOrderNotes: boolean;
   /** The café's stars from published reviews (P7.5); null while it has fewer than ratingMinCount. */
   rating: StoreRatingDto | null;
+  /** The store's IANA zone (`stores.timezone`): the client shows the store's moments in it (TODO 36). */
+  timezone: string;
 }
 
 /**
@@ -723,8 +725,11 @@ export interface OrderDto {
   estimatedReadyAt: string;
   createdAt: string;
   updatedAt: string;
-  /** The store's name when the order was placed; its slug is the live one, for a link to the store. */
-  store: { id: string; name: string; slug: string };
+  /**
+   * The store's name when the order was placed; its slug is the live one, for a link to the store; its zone, for the
+   * order's pickup and cancel times (TODO 36).
+   */
+  store: { id: string; name: string; slug: string; timezone: string };
   items: OrderItemDto[];
   /** While the order waits for payment, when its hold ends and its stock goes back; null otherwise. */
   holdExpiresAt: string | null;

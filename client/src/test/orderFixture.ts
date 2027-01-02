@@ -26,7 +26,7 @@ export function makeOrder(overrides: Partial<Order> = {}): Order {
     pickup: { token: 'A-017', code: null, qrPayload: null },
     createdAt: now,
     updatedAt: now,
-    store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe' },
+    store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe', timezone: 'Asia/Kolkata' },
     items: [
       {
         note: null,

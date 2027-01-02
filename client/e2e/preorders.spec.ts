@@ -40,7 +40,7 @@ function preorderMenu(coffee: PreorderRun | null, toast: PreorderRun | null): Me
 }
 
 /** The checkout calls the page made: quotes and placements, with their bodies. */
-async function watchCheckout(page: Page) {
+async function watchCheckout(page: Page, quoted: PreorderRun = RAMEN) {
   const sent: { path: string; body: Record<string, unknown> }[] = [];
   await page.route('**/api/checkout**', (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -58,10 +58,10 @@ async function watchCheckout(page: Page) {
             },
             preorder: body.windowRunId
               ? {
-                  runId: RAMEN.runId,
-                  name: RAMEN.name,
-                  pickupFrom: RAMEN.pickupFrom,
-                  pickupUntil: RAMEN.pickupUntil,
+                  runId: quoted.runId,
+                  name: quoted.name,
+                  pickupFrom: quoted.pickupFrom,
+                  pickupUntil: quoted.pickupUntil,
                 }
               : null,
           },
@@ -174,4 +174,33 @@ test('at 200% text on a 360px phone, a whole pickup choice fits in the item shee
     fits.choice,
     `a pickup choice (${fits.choice}px) in a ${fits.area}px scroll area`,
   ).toBeLessThanOrEqual(fits.area);
+});
+
+// TODO 36: a phone in another zone shows the café's moments in the café's zone, as the server's own text ("Free to
+// cancel until 11:00 pm") already is. 14:00 UTC is 7:30 PM in Kolkata and 6 or 7 AM in Los Angeles.
+test.describe('on a phone set to another time zone', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+
+  test('the menu and checkout show a pre-order pickup in the store’s time zone', async ({
+    page,
+  }) => {
+    const pickup = new Date(Date.now() + 3 * DAY);
+    pickup.setUTCHours(14, 0, 0, 0);
+    const until = new Date(pickup.getTime() + 3_600_000);
+    const ramen = { ...RAMEN, pickupFrom: pickup.toISOString(), pickupUntil: until.toISOString() };
+    await page.route('**/api/stores/cafe/menu', (route) =>
+      route.fulfill({ json: preorderMenu(ramen, null) }),
+    );
+    await watchCheckout(page, ramen);
+    await page.goto('/s/cafe/menu');
+    const note = page.getByText('Order by').first().locator('..');
+    await expect(note).toContainText('7:30 PM');
+    await expect(note).not.toContainText(/[67]:00 AM/);
+    await page.getByRole('button', { name: 'Add Cold Coffee to cart' }).click();
+
+    await page.goto('/checkout');
+    const line = page.getByText(/Ramen night: pickup/);
+    await expect(line).toContainText('7:30 PM');
+    await expect(line).toContainText('8:30 PM');
+  });
 });

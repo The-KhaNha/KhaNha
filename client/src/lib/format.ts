@@ -6,18 +6,45 @@ const priceFormatter = new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 0,
 });
 
-const timeFormatter = new Intl.DateTimeFormat('en-IN', {
-  hour: 'numeric',
-  minute: '2-digit',
-  hour12: true,
-});
+const DATE_OPTIONS = {
+  time: { hour: 'numeric', minute: '2-digit', hour12: true },
+  day: { day: 'numeric', month: 'short' },
+  dayYear: { day: 'numeric', month: 'short', year: 'numeric' },
+  // The calendar day an instant falls on, for comparing days (read as parts by dayKey).
+  ymd: { year: 'numeric', month: '2-digit', day: '2-digit' },
+} satisfies Record<string, Intl.DateTimeFormatOptions>;
 
-const dayFormatter = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' });
-const dayYearFormatter = new Intl.DateTimeFormat('en-IN', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-});
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * One formatter per kind and zone, built once. No zone is the device's; a store's moments (pickup, cut-off, the cancel
+ * window) pass the store's IANA zone, so a phone in another zone shows them as the café's own text does (TODO 36).
+ */
+function formatter(kind: keyof typeof DATE_OPTIONS, timeZone?: string): Intl.DateTimeFormat {
+  const key = `${kind}|${timeZone ?? ''}`;
+  let made = formatters.get(key);
+  if (!made) {
+    made = new Intl.DateTimeFormat(kind === 'ymd' ? 'en-CA' : 'en-IN', {
+      ...DATE_OPTIONS[kind],
+      timeZone,
+    });
+    formatters.set(key, made);
+  }
+  return made;
+}
+
+/**
+ * The YYYY-MM-DD day `date` falls on. Built from the parts, not the formatted string: the en-CA pattern has differed
+ * between ICU builds.
+ */
+function dayKey(date: Date, timeZone?: string): string {
+  const parts = Object.fromEntries(
+    formatter('ymd', timeZone)
+      .formatToParts(date)
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
 
 /** "₹1,240" — whole rupees, Indian grouping. */
 export function formatPrice(value: number): string {
@@ -38,21 +65,15 @@ export function formatPaise(paise: number): string {
 
 /** "19 Sep 2026" for a calendar day (YYYY-MM-DD), which names no moment and so no time zone. */
 export function formatDay(day: string): string {
-  return dayYearFormatter.format(new Date(`${day}T00:00:00`));
+  return formatter('dayYear').format(new Date(`${day}T00:00:00`));
 }
 
-/** "7:42 PM" */
-export function formatTime(input: string | Date): string {
+/** "7:42 PM", in `timeZone` when given (else the device's). */
+export function formatTime(input: string | Date, timeZone?: string): string {
   const date = typeof input === 'string' ? new Date(input) : input;
-  return timeFormatter.format(date).replace(/\b(am|pm)\b/i, (m) => m.toUpperCase());
-}
-
-function isSameDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
+  return formatter('time', timeZone)
+    .format(date)
+    .replace(/\b(am|pm)\b/i, (m) => m.toUpperCase());
 }
 
 /** "Today, 7:42 PM" · "Yesterday, 7:42 PM" · "19 Sep, 7:42 PM" · "19 Sep 2025, 7:42 PM" */
@@ -60,24 +81,30 @@ export function formatDayTime(
   input: string | Date,
   now: Date = new Date(),
   t: Translate = interpolate,
+  timeZone?: string,
 ): string {
   const date = typeof input === 'string' ? new Date(input) : input;
-  return `${formatDayLabel(date, now, t)}, ${formatTime(date)}`;
+  return `${formatDayLabel(date, now, t, timeZone)}, ${formatTime(date, timeZone)}`;
 }
 
-/** "Today" · "Yesterday" · "19 Sep" · "19 Sep 2025" */
+/** "Today" · "Yesterday" · "19 Sep" · "19 Sep 2025", the days as they fall in `timeZone` (else the device's). */
 export function formatDayLabel(
   input: string | Date,
   now: Date = new Date(),
   t: Translate = interpolate,
+  timeZone?: string,
 ): string {
   const date = typeof input === 'string' ? new Date(input) : input;
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (isSameDay(date, now)) return t('Today');
-  if (isSameDay(date, yesterday)) return t('Yesterday');
-  if (date.getFullYear() === now.getFullYear()) return dayFormatter.format(date);
-  return dayYearFormatter.format(date);
+  const day = dayKey(date, timeZone);
+  const today = dayKey(now, timeZone);
+  const [y, m, d] = today.split('-').map(Number) as [number, number, number];
+  // The calendar day before today's, on UTC dates: exact across a daylight-saving change, unlike "now minus 24 h".
+  const yesterday = new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+  if (day === today) return t('Today');
+  if (day === yesterday) return t('Yesterday');
+  return formatter(day.slice(0, 4) === today.slice(0, 4) ? 'day' : 'dayYear', timeZone).format(
+    date,
+  );
 }
 
 /** "~10–15 min" */

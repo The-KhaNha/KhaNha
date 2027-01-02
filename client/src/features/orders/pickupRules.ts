@@ -135,10 +135,12 @@ export function offersLateCancel(
   return isLate(order) && Boolean(order.cancel);
 }
 
-/** "Collect by 1:45 PM" while a READY order waits; the time is in the device's zone. Null for any other order. */
-export function collectByLine(order: Pick<Order, 'status' | 'pickupDeadline'>): string | null {
+/** "Collect by 1:45 PM" (the store's time) while a READY order waits. Null for any other order. */
+export function collectByLine(
+  order: Pick<Order, 'status' | 'pickupDeadline'> & { store: Pick<Order['store'], 'timezone'> },
+): string | null {
   return order.status === 'READY' && order.pickupDeadline
-    ? `Collect by ${formatTime(order.pickupDeadline)}`
+    ? `Collect by ${formatTime(order.pickupDeadline, order.store.timezone)}`
     : null;
 }
 
