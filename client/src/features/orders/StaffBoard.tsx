@@ -148,7 +148,8 @@ export function StaffBoard({
   // One parent per list, keyed by order, so a card keeps its state (an open "Cancel order" confirmation, focus) when
   // orders before it leave. Each mounts only as it nears the screen: a board of hundreds of orders mounted every
   // card at load (perf-auditor, P3 close). The first rows are on screen.
-  const cards = (list: Order[], waiting = false) =>
+  // A tile drops its status pill only where the lane's heading already names the one status.
+  const cards = (list: Order[], waiting = false, showStatus = true) =>
     list.map((order, at) => (
       <LazyGroup
         key={order.id}
@@ -171,7 +172,7 @@ export function StaffBoard({
             onOpen={onOpen}
             offline={offline}
             waiting={waiting}
-            showStatus={!lanesView}
+            showStatus={showStatus}
             now={now}
           />
         )}
@@ -252,7 +253,7 @@ export function StaffBoard({
                     {t('Nothing here')}
                   </p>
                 ) : (
-                  <div className={TILE_GRID}>{cards(list)}</div>
+                  <div className={TILE_GRID}>{cards(list, false, lane.statuses?.length !== 1)}</div>
                 )}
               </section>
             );

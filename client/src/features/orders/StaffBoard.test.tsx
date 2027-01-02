@@ -136,6 +136,22 @@ describe('StaffBoard lanes', () => {
     ).toBeInTheDocument();
   });
 
+  it('drops the status pill only in a lane named for one status, not in the mixed Done lane', () => {
+    wide(true);
+    render(
+      lanesBoard([
+        { ...order(1), status: 'PREPARING' },
+        { ...order(2), status: 'CANCELLED' },
+        { ...order(3), status: 'REJECTED' },
+      ]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Show done/ }));
+    const tile = (n: number) => within(screen.getByText(`Customer ${n}`).closest('article')!);
+    expect(tile(1).queryByText('Preparing')).toBeNull();
+    expect(tile(2).getByText('Cancelled')).toBeInTheDocument();
+    expect(tile(3).getByText('Rejected')).toBeInTheDocument();
+  });
+
   it('keeps the one list on a phone', () => {
     wide(false);
     render(lanesBoard([order(1)]));
