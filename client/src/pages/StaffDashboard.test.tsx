@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent } from '@testing-library/react';
@@ -46,7 +46,9 @@ vi.mock('../features/orders/StaffBoard', () => ({
     orders,
     preorders,
     freshIds,
+    onOpen,
   }: {
+    onOpen?: (o: { id: string }) => void;
     freshIds: ReadonlySet<string>;
     orders: { id: string }[] | null;
     preorders?: { waiting: { id: string }[] };
@@ -96,6 +98,11 @@ vi.mock('../features/orders/StaffBoard', () => ({
         >
           Reject
         </button>
+        {[...(preorders?.waiting ?? []), ...(orders ?? [])].map((o) => (
+          <button key={o.id} type="button" onClick={() => onOpen?.(o)}>
+            Open {o.id}
+          </button>
+        ))}
         <p data-testid="action-errors">{JSON.stringify(actionErrors)}</p>
         {connectionAction}
       </>
@@ -164,6 +171,7 @@ vi.mock('../services/orders', async (original) => ({
   ...(await original<typeof import('../services/orders')>()),
   commandOrder: command,
   rejectOrder: rejectCall,
+  fetchStoreOrder: vi.fn().mockResolvedValue({ timeline: [] }),
 }));
 const rejectCall = vi.hoisted(() => vi.fn());
 const soldOutCall = vi.hoisted(() => vi.fn());
@@ -777,6 +785,20 @@ describe('StaffDashboardPage pre-orders', () => {
     open();
     expect(ids(boardProps.orders)).toEqual(['past']);
     expect(ids(boardProps.preorders?.waiting)).toEqual(['ahead']);
+  });
+
+  // The waiting list and the live lanes open the same sheet: only a waiting order loses its step forward.
+  it("offers no step forward in a waiting pre-order's sheet, and one for a live order", async () => {
+    runsRead.error = new ApiError(0, 'UNKNOWN', 'offline');
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Open ahead' }));
+    const waiting = await screen.findByRole('dialog');
+    expect(within(waiting).getByRole('button', { name: 'Cancel order' })).toBeInTheDocument();
+    expect(within(waiting).queryByRole('button', { name: 'Start Preparing' })).toBeNull();
+    fireEvent.click(within(waiting).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open past' }));
+    const live = await screen.findByRole('dialog');
+    expect(within(live).getByRole('button', { name: 'Start Preparing' })).toBeInTheDocument();
   });
 
   it('keeps every order live with pre-orders off, whatever an earlier read left', () => {

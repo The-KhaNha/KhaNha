@@ -67,7 +67,7 @@ client/
     │   ├── stores/         useStores, useStoreByRef, useStoreMenu, useStoreDisplay, storeRules, savedFeatures, HomeHero
     │   ├── version/        versionStore (the 426 "outdated" flag), OutdatedBanner
     │   ├── policy/         policyRules (the cancellation policy editor's rules and generated sentence)
-    │   └── orders/         orderStatus, useOrder, useOrders, pickupRules, PickupCard, CancelOrder, VerifyPickup, useQrScanner, OrderHero, StaffHeader, PauseControl, StaffFilters, StaffBoard (lanes), StaffOrderCard, StaffAcceptCountdown, StaffRejectSheet, OrderDetailSheet (lazy), OrderTimeline, useOrderAlert, useBoardOrders, StaffNewOrderNotice, boardMemory
+    │   └── orders/         orderStatus, useOrder, useOrders, pickupRules, PickupCard, CancelOrder, VerifyPickup, useQrScanner, OrderHero, StaffHeader, PauseControl, StaffFilters, StaffBoard (lanes), StaffOrderCard, OrderLine, StaffAcceptCountdown, StaffRejectSheet, OrderDetailSheet (lazy), OrderTimeline, useOrderAlert, useBoardOrders, StaffNewOrderNotice, boardMemory
     ├── lib/                framework-free helpers and generic hooks (supabase, logger, useResource, format, uuid, sessionDraft, safeStorage, leavePage, i18n, ...)
     ├── pages/              one component per route
     ├── services/           the only modules that call the API

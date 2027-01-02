@@ -3,7 +3,6 @@ import { LazyGroup } from '../../components/LazyGroup';
 import { CARD_GROUP } from '../../lib/chunked';
 import { Inbox, CircleCheck, RefreshCw } from 'lucide-react';
 import type { Order, OrderStatus } from '../../types/api';
-import { cn } from '../../lib/cn';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { Input } from '../../components/Input';
@@ -17,6 +16,7 @@ import {
   LANES_MEDIA,
   laneOrders,
   matchesSearch,
+  TILE_GRID,
   type CancelChoice,
   type RejectChoice,
 } from './staffBoardRules';
@@ -67,14 +67,10 @@ interface StaffBoardProps {
   };
 }
 
-/** Tailwind needs whole class names: the lanes shown, 3 to 5, one column each. */
-const LANE_COLUMNS: Record<number, string> = {
-  3: 'grid-cols-3',
-  4: 'grid-cols-4',
-  5: 'grid-cols-5',
-};
+/** Equal columns, one per lane; lanes wrap only when large text leaves one under 8rem (four at 768px would spill). */
+const LANE_GRID = 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2';
 
-/** The ticket grid with its loading, error and empty states. Rows stretch so ticket actions align. */
+/** The tile grid with its loading, error and empty states. Rows stretch so tile actions align. */
 export function StaffBoard({
   orders,
   visible,
@@ -107,11 +103,7 @@ export function StaffBoard({
   const offline = error !== null && orders !== null;
   if (isLoading) {
     return (
-      <div
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
-        aria-busy
-        aria-label={t('Loading orders')}
-      >
+      <div className={TILE_GRID} aria-busy aria-label={t('Loading orders')}>
         {Array.from({ length: 6 }, (_, i) => (
           <StaffOrderCardSkeleton key={i} />
         ))}
@@ -156,14 +148,15 @@ export function StaffBoard({
   // One parent per list, keyed by order, so a card keeps its state (an open "Cancel order" confirmation, focus) when
   // orders before it leave. Each mounts only as it nears the screen: a board of hundreds of orders mounted every
   // card at load (perf-auditor, P3 close). The first rows are on screen.
-  const cards = (list: Order[], waiting = false) =>
+  // A tile drops its status pill only where the lane's heading already names the one status.
+  const cards = (list: Order[], waiting = false, showStatus = true) =>
     list.map((order, at) => (
       <LazyGroup
         key={order.id}
         eager={at < CARD_GROUP}
         // The grid item now: min-w-0, or a long word in the card widens the page at large text.
         className="min-w-0"
-        placeholderClassName="h-48"
+        placeholderClassName="h-40"
       >
         {() => (
           <StaffOrderCard
@@ -179,6 +172,7 @@ export function StaffBoard({
             onOpen={onOpen}
             offline={offline}
             waiting={waiting}
+            showStatus={showStatus}
             now={now}
           />
         )}
@@ -243,7 +237,7 @@ export function StaffBoard({
       {connectionWarning}
       {preorderLane()}
       {lanesView ? (
-        <div className={cn('grid gap-4', LANE_COLUMNS[shownLanes.length])}>
+        <div className={LANE_GRID}>
           {shownLanes.map((lane) => {
             const list = lanes[lane.key as keyof typeof lanes];
             return (
@@ -259,14 +253,14 @@ export function StaffBoard({
                     {t('Nothing here')}
                   </p>
                 ) : (
-                  <div className="grid gap-4">{cards(list)}</div>
+                  <div className={TILE_GRID}>{cards(list, false, lane.statuses?.length !== 1)}</div>
                 )}
               </section>
             );
           })}
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{cards(visible)}</div>
+        <div className={TILE_GRID}>{cards(visible)}</div>
       )}
     </>
   );

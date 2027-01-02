@@ -66,20 +66,24 @@ const board = (visible: Order[]) => (
     onRetry={() => {}}
     onShowAll={() => {}}
     onChangeStatus={() => {}}
+    onReject={() => {}}
   />
 );
 
 describe('StaffBoard', () => {
   // Cards once sat in groups of 12: when an order before it left, the 13th moved to another group's parent and was
-  // remounted, dropping an open "Cancel order" confirmation (CodeRabbit on #123).
-  it("keeps a card's open cancel confirmation when orders before it leave the board", () => {
-    const orders = Array.from({ length: 13 }, (_, i) => order(i + 1));
+  // remounted, dropping an open confirmation (CodeRabbit on #123).
+  it("keeps a card's open reject confirmation when orders before it leave the board", () => {
+    const orders = Array.from({ length: 13 }, (_, i) => ({
+      ...order(i + 1),
+      status: 'AWAITING_ACCEPTANCE' as const,
+    }));
     const { rerender } = render(board(orders));
     const last = () => screen.getByText('Customer 13').closest('article')!;
-    fireEvent.click(within(last()).getByRole('button', { name: /Cancel order/ }));
-    expect(screen.getByRole('dialog', { name: 'Cancel this order?' })).toBeInTheDocument();
+    fireEvent.click(within(last()).getByRole('button', { name: 'Reject' }));
+    expect(screen.getByRole('dialog', { name: 'Reject this order?' })).toBeInTheDocument();
     rerender(board(orders.slice(1)));
-    expect(screen.getByRole('dialog', { name: 'Cancel this order?' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Reject this order?' })).toBeInTheDocument();
   });
 });
 
@@ -130,6 +134,22 @@ describe('StaffBoard lanes', () => {
     expect(
       within(screen.getByRole('region', { name: 'Preparing' })).getByText('Customer 2'),
     ).toBeInTheDocument();
+  });
+
+  it('drops the status pill only in a lane named for one status, not in the mixed Done lane', () => {
+    wide(true);
+    render(
+      lanesBoard([
+        { ...order(1), status: 'PREPARING' },
+        { ...order(2), status: 'CANCELLED' },
+        { ...order(3), status: 'REJECTED' },
+      ]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Show done/ }));
+    const tile = (n: number) => within(screen.getByText(`Customer ${n}`).closest('article')!);
+    expect(tile(1).queryByText('Preparing')).toBeNull();
+    expect(tile(2).getByText('Cancelled')).toBeInTheDocument();
+    expect(tile(3).getByText('Rejected')).toBeInTheDocument();
   });
 
   it('keeps the one list on a phone', () => {

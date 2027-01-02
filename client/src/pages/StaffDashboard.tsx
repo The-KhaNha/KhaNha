@@ -30,6 +30,7 @@ import {
   queueOrder,
   alertOrders,
   visibleActionErrors,
+  TILE_GRID,
   type CancelChoice,
   type RejectChoice,
   type StaffActionError,
@@ -423,7 +424,8 @@ export function StaffDashboardPage() {
         )}
       </StaffHeader>
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+      {/* The whole screen: most staff work on a laptop or tablet, and every column of tiles is one more order seen. */}
+      <main className="px-4 py-4 sm:px-6 lg:px-8">
         {settings.usingSaved && (
           <p
             role="status"
@@ -480,11 +482,7 @@ export function StaffDashboardPage() {
               {outagePause(storeId)}
             </div>
           ) : (
-            <div
-              className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
-              aria-busy
-              aria-label={t('Loading café settings')}
-            >
+            <div className={TILE_GRID} aria-busy aria-label={t('Loading café settings')}>
               {Array.from({ length: 3 }, (_, i) => (
                 <StaffOrderCardSkeleton key={i} />
               ))}
@@ -550,6 +548,8 @@ export function StaffDashboardPage() {
               canEditStock={maySeeStock}
               onVerify={pickupChecked ? onVerify : undefined}
               onClose={() => setOpenId(null)}
+              now={minute}
+              waiting={preordersWaiting.some((o) => o.id === opened.id)}
             />
           </Suspense>
         </PageBoundary>

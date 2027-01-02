@@ -43,7 +43,7 @@ export function StaffHeader({
     // Sticky only from md: at 360x640 with 200% text the header alone is taller than the screen.
     <header className="z-40 border-b border-line/60 bg-bg/90 backdrop-blur-md md:sticky md:top-0">
       {/* min-h + wrap: at large text the clock and Log out move to a second line instead of off the screen. */}
-      <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
+      <div className="flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6 lg:px-8">
         {/* Back to the store list (and its Manage links) from any board, as the customer header's mark goes home. */}
         <Link
           to="/staff"
@@ -112,13 +112,13 @@ export function StaffHeader({
         </div>
       </div>
       {pause && (
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 px-4 sm:px-6">
+        <div className="flex flex-wrap items-center gap-x-3 px-4 sm:px-6 lg:px-8">
           {/* The heading is hidden on a phone: the pause row names the store it acts on. */}
           {storeName && <p className="truncate text-body font-bold sm:hidden">{storeName}</p>}
           {pause}
         </div>
       )}
-      {children && <div className="mx-auto max-w-6xl px-4 sm:px-6">{children}</div>}
+      {children && <div className="px-4 sm:px-6 lg:px-8">{children}</div>}
     </header>
   );
 }

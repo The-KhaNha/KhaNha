@@ -1009,6 +1009,180 @@ for (const { width, lanes } of [
   });
 }
 
+// The staff board's tiles: about four to the space of the old ticket, across the whole screen.
+/** A board of `count` new orders, each with `lines` lines; call after signIn, whose order mock this replaces. */
+async function tiledBoard(page: Page, count: number, lines = 1, status = 'PLACED'): Promise<void> {
+  const now = new Date().toISOString();
+  const orders = Array.from({ length: count }, (_, n) => ({
+    id: `o${n}`,
+    orderNumber: 100 + n,
+    status,
+    paymentStatus: 'PAID',
+    total: 120 * lines,
+    customerName: 'Anishka Ramachandran',
+    hasPhone: false,
+    note: 'Less sugar, please',
+    estimatedReadyAt: now,
+    holdExpiresAt: null,
+    preorder: null,
+    acceptanceDeadline: null,
+    promisedReadyAt: null,
+    slaBreachedAt: now,
+    readyAt: null,
+    pickupDeadline: null,
+    statusReason: null,
+    payment: null,
+    refunds: [],
+    pickup: { token: `A-0${10 + n}`, code: null, qrPayload: null },
+    createdAt: now,
+    updatedAt: now,
+    store: { id: store.id, name: store.name, slug: store.slug },
+    items: Array.from({ length: lines }, (_, l) => ({
+      id: `l${l}`,
+      menuItemId: 'i1',
+      name: 'Hazelnut Cold Coffee',
+      unitPrice: 120,
+      quantity: 2,
+      lineTotal: 240,
+      note: 'No ice',
+    })),
+  }));
+  await page.route('**/api/stores/s1/orders', (route) => route.fulfill({ json: { orders } }));
+  await page.route('**/api/stores/s1/orders/o0', (route) =>
+    route.fulfill({ json: { order: { ...orders[0], timeline: [] } } }),
+  );
+}
+
+/** How many tiles share the first tile's row (the first lane's, from tablet width). */
+const tilesPerRow = (page: Page) =>
+  page.getByRole('article').evaluateAll((tiles) => {
+    const first = tiles[0]?.getBoundingClientRect();
+    return tiles.filter((tile) => Math.abs(tile.getBoundingClientRect().top - first!.top) < 2)
+      .length;
+  });
+
+test('the staff board shows two tiles side by side on a phone and two per lane at 1024px', async ({
+  page,
+}) => {
+  await signIn(page, 'STAFF');
+  await tiledBoard(page, 4);
+  for (const width of [360, 1024]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/staff/cafe');
+    await expect(page.getByRole('article')).toHaveCount(4);
+    expect(await tilesPerRow(page), `tiles per row at ${width}px`).toBe(2);
+    await noHorizontalOverflow(page);
+  }
+});
+
+test('the staff board fills a laptop screen: no empty sides, more tiles per row than at 1024px', async ({
+  page,
+}) => {
+  await signIn(page, 'STAFF');
+  await tiledBoard(page, 8);
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto('/staff/cafe');
+  await expect(page.getByRole('article')).toHaveCount(8);
+  const narrow = await tilesPerRow(page);
+  for (const width of [1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    // The board and the header's rows: nothing but the 32px gutter on each side.
+    for (const box of [page.getByRole('main'), page.getByRole('banner').locator('> div').first()]) {
+      const content = await box.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      });
+      expect(content, `content width at ${width}px`).toBeGreaterThanOrEqual(width - 2 * 32 - 20);
+    }
+    expect(await tilesPerRow(page), `tiles per row at ${width}px`).toBeGreaterThan(narrow);
+  }
+});
+
+test('an eight-line order on the board at 320px and at 200% text: one column, nothing past the edge', async ({
+  page,
+}) => {
+  await signIn(page, 'STAFF');
+  await tiledBoard(page, 2, 8);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/staff/cafe');
+  await expect(page.getByRole('article')).toHaveCount(2);
+  const check = async (when: string) => {
+    expect(await tilesPerRow(page), `one column ${when}`).toBe(1);
+    await fitsScreen(page, when);
+    expect(await smallTapTargets(page), `controls under 44px ${when}`).toEqual([]);
+  };
+  await check('at 320px');
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await check('at 200% text');
+});
+
+// An order to accept makes a fourth lane: at 768px and 200% text four equal columns spilled out of their tiles, and in
+// the opened order the status pill and Close squeezed the token to one letter per line.
+test('the staff board and an opened order at 200% text on a tablet and a phone', async ({
+  page,
+}) => {
+  await signIn(page, 'STAFF');
+  await tiledBoard(page, 2, 2, 'AWAITING_ACCEPTANCE');
+  for (const [width, height] of [
+    [768, 1024],
+    [360, 640],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/staff/cafe');
+    await expect(page.getByRole('article')).toHaveCount(2);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    await fitsScreen(page, `at ${width}px and 200% text`);
+    // A tile clips what spills out of it, so a button cut off at its edge shows only as the tile's own overflow.
+    const spilled = await page
+      .getByRole('article')
+      .evaluateAll((tiles) => tiles.filter((t) => t.scrollWidth > t.clientWidth + 1).length);
+    expect(spilled, `tiles with clipped content at ${width}px`).toBe(0);
+    // Dispatched: the tall sticky header can cover the middle of a tile at this size.
+    await page.getByRole('button', { name: 'Open order A-010' }).dispatchEvent('click');
+    const token = page.getByRole('dialog').getByRole('heading', { name: 'A-010' });
+    const lines = await token.evaluate(
+      (el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
+    );
+    expect(lines, `lines of the token at ${width}px`).toBeLessThan(1.5);
+    expect(await sidewaysScroll(page), `the opened order scrolls sideways at ${width}px`).toBe(0);
+  }
+  // The step forward's full label ("Start Preparing") is the widest button in the opened order's foot.
+  await tiledBoard(page, 1, 2, 'PLACED');
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto('/staff/cafe');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await page.getByRole('button', { name: 'Open order A-010' }).dispatchEvent('click');
+  await expect(
+    page.getByRole('dialog').getByRole('button', { name: 'Start Preparing' }),
+  ).toBeVisible();
+  expect(await sidewaysScroll(page), 'the opened order scrolls sideways at 360px').toBe(0);
+});
+
+/** How far the open dialog's content runs past its own width (a label pushing a button out of it). */
+function sidewaysScroll(page: Page): Promise<number> {
+  return page
+    .getByRole('dialog')
+    .evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth - 1));
+}
+
+test('a long order opened on a phone keeps its actions on screen', async ({ page }) => {
+  await signIn(page, 'STAFF');
+  await tiledBoard(page, 1, 20);
+  await page.setViewportSize({ width: 390, height: 740 });
+  await page.goto('/staff/cafe');
+  await page.getByRole('button', { name: 'Open order A-010' }).click();
+  const sheet = page.getByRole('dialog');
+  for (const name of ['Start Preparing', 'Cancel order'])
+    await expect(sheet.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+});
+
 // P6.4: at 360×640 and 200% text the staff header alone (clock, Pause, view toggle, chips) once stood 734px tall and
 // sticky, so no ticket could ever be scrolled out from under it and tapped.
 test('the staff board on a phone at 200% text: a ticket can still be opened', async ({ page }) => {

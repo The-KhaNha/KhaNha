@@ -121,20 +121,29 @@ test('staff move an order PLACED, PREPARING, READY, COLLECTED; Cancel is offered
   await page.goto('/staff/cafe');
   const card = page.getByRole('article');
   await expect(card).toContainText('#1042');
-  await expect(card.getByRole('button', { name: 'Cancel order' })).toBeVisible();
+  // Cancel is in the opened order, never on the tile.
+  const offersCancel = async (count: number) => {
+    await expect(card.getByRole('button', { name: 'Cancel order' })).toHaveCount(0);
+    await card.getByRole('button', { name: 'Open order #1042' }).click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet.getByRole('button', { name: 'Cancel order' })).toHaveCount(count);
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await expect(sheet).toBeHidden();
+  };
+  await offersCancel(1);
 
-  await card.getByRole('button', { name: 'Start Preparing' }).click();
-  await expect(card.getByRole('button', { name: 'Mark Ready' })).toBeVisible();
-  await expect(card.getByRole('button', { name: 'Cancel order' })).toBeVisible();
+  await card.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(card.getByRole('button', { name: 'Ready', exact: true })).toBeVisible();
+  await offersCancel(1);
 
-  await card.getByRole('button', { name: 'Mark Ready' }).click();
-  await expect(card.getByRole('button', { name: 'Mark Collected' })).toBeVisible();
-  await expect(card.getByRole('button', { name: 'Cancel order' })).toHaveCount(0);
+  await card.getByRole('button', { name: 'Ready', exact: true }).click();
+  await expect(card.getByRole('button', { name: 'Hand over' })).toBeVisible();
+  await offersCancel(0);
 
-  await card.getByRole('button', { name: 'Mark Collected' }).click();
+  await card.getByRole('button', { name: 'Hand over' }).click();
   await expect.poll(() => commands.length).toBe(3);
   expect(commands).toEqual(['start', 'ready', 'collect']);
-  await expect(page.getByRole('button', { name: 'Mark Collected' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Hand over' })).toHaveCount(0);
 });
 
 test('the order page follows the order PLACED, PREPARING, READY as it polls', async ({ page }) => {

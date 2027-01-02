@@ -70,6 +70,8 @@ const hi: Record<string, string> = {
   Yesterday: 'कल',
   'Just now': 'अभी-अभी',
   '{n} min ago': '{n} मिनट पहले',
+  '{n} h ago': '{n} घंटे पहले',
+  '{n} d ago': '{n} दिन पहले',
   '{n}s ago': '{n} सेकंड पहले',
   // Shared buttons and states
   Close: 'बंद करें',
@@ -134,6 +136,9 @@ const hi: Record<string, string> = {
   'Open order {token}': 'ऑर्डर {token} खोलें',
   'Order #{number}': 'ऑर्डर #{number}',
   Late: 'देरी',
+  'Late · {age}': 'देरी · {age}',
+  Start: 'शुरू करें',
+  '+{n} more': '+{n} और',
   'Note:': 'नोट:',
   'To collect': 'वसूलना है',
   'Hand over': 'ऑर्डर सौंपें',

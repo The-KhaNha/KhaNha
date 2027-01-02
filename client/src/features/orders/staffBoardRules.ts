@@ -1,5 +1,7 @@
 import type { Order, RejectReason, StoreRun } from '../../types/api';
-import { tr } from '../../lib/i18n';
+import { formatAgo } from '../../lib/format';
+import { orderLineOptions } from '../menu/modifierRules';
+import { tr, type Translate } from '../../lib/i18n';
 import { STAFF_FILTERS, isTerminal, matchesFilter, type StaffFilterKey } from './orderStatus';
 
 /** Active orders oldest-first (fair queue); finished orders newest-first after them. */
@@ -157,6 +159,36 @@ export function newPlacedOrders(
 
 /** From this width the board shows its lanes side by side, and the page drops the filter chips they replace. */
 export const LANES_MEDIA = '(min-width: 768px)';
+
+/** "5 min ago" for an order still in hand; a finished one, or a board with no clock yet, shows no age. */
+export function orderAge(
+  order: Pick<Order, 'status' | 'createdAt'>,
+  now: number | undefined,
+  t: Translate,
+): string | null {
+  if (isTerminal(order.status) || now === undefined) return null;
+  return formatAgo(Date.parse(order.createdAt), now, t);
+}
+
+/** A tile names this many lines; the rest are counted ("+2 more") and read in the opened order. */
+export const TILE_LINES = 3;
+
+/** What a tile lists and what it leaves to the sheet; a hidden line's note or option must still be signalled. */
+export function tileLines(order: Pick<Order, 'items'>) {
+  const rest = order.items.slice(TILE_LINES);
+  return {
+    shown: order.items.slice(0, TILE_LINES),
+    hidden: rest.length,
+    // What to make differently, a note or an option ("no onion"), must not hide behind a plain "+2 more".
+    hiddenHasExtras: rest.some((item) => Boolean(item.note) || Boolean(orderLineOptions(item))),
+  };
+}
+
+/**
+ * The board's one grid: as many tiles as fit (two on a phone, more across a laptop or a wide lane). In rem, so large
+ * text drops it to one column by itself.
+ */
+export const TILE_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-2';
 
 /** The reasons a store gives for turning an order down, in the order the picker lists them. */
 export const REJECT_REASONS: readonly { key: RejectReason; label: string }[] = [
