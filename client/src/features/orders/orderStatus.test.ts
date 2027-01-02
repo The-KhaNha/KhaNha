@@ -14,6 +14,7 @@ import {
   placedAt,
   timelineEntries,
   timelineLabel,
+  tileActionLabel,
 } from './orderStatus';
 import type { Order, OrderStatus, OrderTimelineEntry } from '../../types/api';
 
@@ -361,5 +362,27 @@ describe('isLate / timelineEntries', () => {
     ]);
     const kept = [{ type: 'ready' as const, at: 'r', by: 'store' }];
     expect(timelineEntries({ createdAt: 'c', timeline: kept })).toBe(kept);
+  });
+});
+
+describe('tileActionLabel', () => {
+  // Written out: the tile says the step in one word; a status with no short word keeps the full label (EXPIRED).
+  it.each<[OrderStatus, string | null]>([
+    ['PENDING_PAYMENT', null],
+    ['AWAITING_ACCEPTANCE', null],
+    ['PLACED', 'Start'],
+    ['PREPARING', 'Ready'],
+    ['READY', 'Hand over'],
+    ['COLLECTED', null],
+    ['CANCELLED', null],
+    ['REJECTED', null],
+    ['EXPIRED', 'Collected late'],
+    ['ABANDONED', null],
+  ])('%s → %s', (status, label) => {
+    expect(tileActionLabel(status)).toBe(label);
+  });
+
+  it('offers nothing for a status this build does not know', () => {
+    expect(tileActionLabel('SOMETHING_NEW' as OrderStatus)).toBeNull();
   });
 });

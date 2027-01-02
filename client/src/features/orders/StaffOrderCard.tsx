@@ -1,6 +1,6 @@
 import { memo, useState, type AnimationEvent } from 'react';
 import { CircleAlert, CookingPot, MessageSquareText } from 'lucide-react';
-import { TILE_LINES, tileLines, type RejectChoice } from './staffBoardRules';
+import { orderAge, TILE_LINES, tileLines, type RejectChoice } from './staffBoardRules';
 import type { Order, OrderStatus } from '../../types/api';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -8,7 +8,6 @@ import { Price } from '../../components/Price';
 import { Skeleton } from '../../components/Skeleton';
 import { StatusBadge } from '../../components/StatusBadge';
 import { cn } from '../../lib/cn';
-import { formatAgo } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { isLate, isTerminal, paysAtCounter, statusMeta, tileActionLabel } from './orderStatus';
 import { OrderLine } from './OrderLine';
@@ -77,8 +76,7 @@ function OrderCard({
   const verifying = onVerify !== undefined && order.status === 'READY';
   const late = isLate(order);
   const batch = order.prep?.batch;
-  const age =
-    !finished && now !== undefined ? formatAgo(Date.parse(order.createdAt), now, t) : null;
+  const age = orderAge(order, now, t);
   const { shown, hidden, hiddenHasNote } = tileLines(order);
   const actionLabel = tileActionLabel(order.status);
 
@@ -127,8 +125,8 @@ function OrderCard({
             {(late || age) && (
               <span
                 className={cn(
-                  'rounded-full px-2 py-0.5 text-caption font-bold',
-                  late ? 'bg-brand-50 text-brand-700' : 'text-muted',
+                  'rounded-full py-0.5 text-caption font-bold',
+                  late ? 'bg-brand-50 px-2 text-brand-700' : 'text-muted',
                 )}
               >
                 {late ? (age ? t('Late · {age}', { age }) : t('Late')) : age}

@@ -1011,12 +1011,12 @@ for (const { width, lanes } of [
 
 // The staff board's tiles: about four to the space of the old ticket, across the whole screen.
 /** A board of `count` new orders, each with `lines` lines; call after signIn, whose order mock this replaces. */
-async function tiledBoard(page: Page, count: number, lines = 1): Promise<void> {
+async function tiledBoard(page: Page, count: number, lines = 1, status = 'PLACED'): Promise<void> {
   const now = new Date().toISOString();
   const orders = Array.from({ length: count }, (_, n) => ({
     id: `o${n}`,
     orderNumber: 100 + n,
-    status: 'PLACED',
+    status,
     paymentStatus: 'PAID',
     total: 120 * lines,
     customerName: 'Anishka Ramachandran',
@@ -1117,6 +1117,39 @@ test('an eight-line order on the board at 320px and at 200% text: one column, no
     document.documentElement.style.fontSize = '200%';
   });
   await check('at 200% text');
+});
+
+// An order to accept makes a fourth lane: at 768px and 200% text four equal columns spilled out of their tiles, and in
+// the opened order the status pill and Close squeezed the token to one letter per line.
+test('the staff board and an opened order at 200% text on a tablet and a phone', async ({
+  page,
+}) => {
+  await signIn(page, 'STAFF');
+  await tiledBoard(page, 2, 2, 'AWAITING_ACCEPTANCE');
+  for (const [width, height] of [
+    [768, 1024],
+    [360, 640],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/staff/cafe');
+    await expect(page.getByRole('article')).toHaveCount(2);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    await fitsScreen(page, `at ${width}px and 200% text`);
+    // A tile clips what spills out of it, so a button cut off at its edge shows only as the tile's own overflow.
+    const spilled = await page
+      .getByRole('article')
+      .evaluateAll((tiles) => tiles.filter((t) => t.scrollWidth > t.clientWidth + 1).length);
+    expect(spilled, `tiles with clipped content at ${width}px`).toBe(0);
+    // Dispatched: the tall sticky header can cover the middle of a tile at this size.
+    await page.getByRole('button', { name: 'Open order A-010' }).dispatchEvent('click');
+    const token = page.getByRole('dialog').getByRole('heading', { name: 'A-010' });
+    const lines = await token.evaluate(
+      (el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
+    );
+    expect(lines, `lines of the token at ${width}px`).toBeLessThan(1.5);
+  }
 });
 
 test('a long order opened on a phone keeps its actions on screen', async ({ page }) => {

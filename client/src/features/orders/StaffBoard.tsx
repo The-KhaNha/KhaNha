@@ -3,7 +3,6 @@ import { LazyGroup } from '../../components/LazyGroup';
 import { CARD_GROUP } from '../../lib/chunked';
 import { Inbox, CircleCheck, RefreshCw } from 'lucide-react';
 import type { Order, OrderStatus } from '../../types/api';
-import { cn } from '../../lib/cn';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { Input } from '../../components/Input';
@@ -68,12 +67,8 @@ interface StaffBoardProps {
   };
 }
 
-/** Tailwind needs whole class names: the lanes shown, 3 to 5, one column each. */
-const LANE_COLUMNS: Record<number, string> = {
-  3: 'grid-cols-3',
-  4: 'grid-cols-4',
-  5: 'grid-cols-5',
-};
+/** Equal columns, one per lane; lanes wrap only when large text leaves one under 8rem (four at 768px would spill). */
+const LANE_GRID = 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2';
 
 /** The tile grid with its loading, error and empty states. Rows stretch so tile actions align. */
 export function StaffBoard({
@@ -241,7 +236,7 @@ export function StaffBoard({
       {connectionWarning}
       {preorderLane()}
       {lanesView ? (
-        <div className={cn('grid gap-2', LANE_COLUMNS[shownLanes.length])}>
+        <div className={LANE_GRID}>
           {shownLanes.map((lane) => {
             const list = lanes[lane.key as keyof typeof lanes];
             return (

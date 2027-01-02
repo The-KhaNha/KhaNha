@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeOrder } from '../../test/orderFixture';
 import type { StoreRun } from '../../types/api';
 import type { Order } from '../../types/api';
+import { interpolate } from '../../lib/i18n';
 import {
   countByFilter,
   laneOf,
@@ -16,6 +17,7 @@ import {
   splitPreorders,
   alertOrders,
   tileLines,
+  orderAge,
 } from './staffBoardRules';
 
 describe('visibleActionErrors', () => {
@@ -296,5 +298,20 @@ describe('tileLines', () => {
   it('signals a note only when it is on a hidden line', () => {
     expect(tileLines(lines('x', null, null, null)).hiddenHasNote).toBe(false);
     expect(tileLines(lines(null, null, null, 'x')).hiddenHasNote).toBe(true);
+  });
+});
+
+describe('orderAge', () => {
+  const now = Date.parse('2026-01-01T10:05:00Z');
+  const at = (status: Order['status']) => ({ status, createdAt: '2026-01-01T10:00:00Z' });
+
+  it('says how long an order in hand has waited', () => {
+    expect(orderAge(at('PREPARING'), now, interpolate)).toBe('5 min ago');
+  });
+
+  it('shows no age for a finished order, or before the board has a clock', () => {
+    expect(orderAge(at('COLLECTED'), now, interpolate)).toBeNull();
+    expect(orderAge(at('CANCELLED'), now, interpolate)).toBeNull();
+    expect(orderAge(at('PLACED'), undefined, interpolate)).toBeNull();
   });
 });

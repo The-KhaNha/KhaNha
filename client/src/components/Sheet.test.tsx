@@ -21,3 +21,18 @@ describe('Sheet: Escape', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Sheet: width', () => {
+  it('is a narrow dialog unless asked to be wide', () => {
+    const sheet = (width?: 'wide') => (
+      <Sheet labelledBy="t" onClose={() => {}} width={width}>
+        <h2 id="t">Title</h2>
+      </Sheet>
+    );
+    const { rerender } = render(sheet());
+    expect(screen.getByRole('dialog')).toHaveClass('md:max-w-[420px]');
+    rerender(sheet('wide'));
+    expect(screen.getByRole('dialog')).toHaveClass('md:max-w-2xl');
+    expect(screen.getByRole('dialog')).not.toHaveClass('md:max-w-[420px]');
+  });
+});

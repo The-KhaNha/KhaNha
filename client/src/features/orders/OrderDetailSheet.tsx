@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { CircleAlert, MessageSquareText, Phone, UserRound, X } from 'lucide-react';
-import { hasRefundablePayment, type CancelChoice, type RejectChoice } from './staffBoardRules';
+import {
+  hasRefundablePayment,
+  orderAge,
+  type CancelChoice,
+  type RejectChoice,
+} from './staffBoardRules';
 import type { Order, OrderStatus } from '../../types/api';
 import { Button, buttonClasses } from '../../components/Button';
 import { ErrorState } from '../../components/ErrorState';
@@ -11,11 +16,10 @@ import { Skeleton } from '../../components/Skeleton';
 import { StatusBadge } from '../../components/StatusBadge';
 import { TimeText } from '../../components/TimeText';
 import { errorText } from '../../lib/errorText';
-import { formatAgo } from '../../lib/format';
 import { tr, useT } from '../../lib/i18n';
 import { revealCustomerPhone } from '../../services/orders';
 import { OrderTimeline } from './OrderTimeline';
-import { isTerminal, paysAtCounter, statusMeta, timelineEntries } from './orderStatus';
+import { paysAtCounter, statusMeta, timelineEntries } from './orderStatus';
 import { OrderLine } from './OrderLine';
 import { describeRefund, orderNumberRef, pickupHeadline } from './pickupRules';
 import { StaffAcceptCountdown } from './StaffAcceptCountdown';
@@ -107,10 +111,7 @@ export function OrderDetailSheet({
   const next = waiting ? null : meta.next;
   const awaiting = order.status === 'AWAITING_ACCEPTANCE';
   const photos = order.items.some((item) => item.imageUrl);
-  const ago =
-    !isTerminal(order.status) && now !== undefined
-      ? formatAgo(Date.parse(order.createdAt), now, t)
-      : null;
+  const ago = orderAge(order, now, t);
   const verifying = onVerify !== undefined && order.status === 'READY';
   // A finished order has nothing to do: no empty bar at the foot.
   const actions =
@@ -126,8 +127,9 @@ export function OrderDetailSheet({
       width="wide"
       className="max-h-[90dvh] overflow-y-auto"
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      {/* wrap: at large text the pill and Close take their own line instead of squeezing the token to a letter wide. */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-[1_1_8rem]">
           <h2
             id="order-detail-title"
             className="text-display font-extrabold leading-none tabular-nums tracking-tight wrap-anywhere"
@@ -140,7 +142,7 @@ export function OrderDetailSheet({
             {ago && ` · ${ago}`}
           </p>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-1">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
           <StatusBadge status={order.status} size="md" />
           <IconButton
             label={t('Close')}

@@ -1,5 +1,6 @@
 import type { Order, RejectReason, StoreRun } from '../../types/api';
-import { tr } from '../../lib/i18n';
+import { formatAgo } from '../../lib/format';
+import { tr, type Translate } from '../../lib/i18n';
 import { STAFF_FILTERS, isTerminal, matchesFilter, type StaffFilterKey } from './orderStatus';
 
 /** Active orders oldest-first (fair queue); finished orders newest-first after them. */
@@ -157,6 +158,16 @@ export function newPlacedOrders(
 
 /** From this width the board shows its lanes side by side, and the page drops the filter chips they replace. */
 export const LANES_MEDIA = '(min-width: 768px)';
+
+/** "5 min ago" for an order still in hand; a finished one, or a board with no clock yet, shows no age. */
+export function orderAge(
+  order: Pick<Order, 'status' | 'createdAt'>,
+  now: number | undefined,
+  t: Translate,
+): string | null {
+  if (isTerminal(order.status) || now === undefined) return null;
+  return formatAgo(Date.parse(order.createdAt), now, t);
+}
 
 /** A tile names this many lines; the rest are counted ("+2 more") and read in the opened order. */
 export const TILE_LINES = 3;

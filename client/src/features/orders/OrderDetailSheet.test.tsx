@@ -122,3 +122,43 @@ describe('OrderDetailSheet', () => {
     expect(screen.queryByRole('button', { name: 'Cancel and refund' })).toBeNull();
   });
 });
+
+describe('OrderDetailSheet action bar', () => {
+  const bar = () => document.querySelector('.sticky');
+
+  it.each(['COLLECTED', 'CANCELLED'] as const)('is absent for a %s order', (status) => {
+    sheet({ order: { ...order, status } });
+    expect(bar()).toBeNull();
+  });
+
+  it('holds the step forward and Cancel for a live order, and Collected late for an expired one', () => {
+    const { unmount } = sheet();
+    expect(bar()).toContainElement(screen.getByRole('button', { name: 'Start Preparing' }));
+    expect(bar()).toContainElement(screen.getByRole('button', { name: 'Cancel order' }));
+    unmount();
+    sheet({ order: { ...order, status: 'EXPIRED' } });
+    expect(bar()).toContainElement(screen.getByRole('button', { name: 'Collected late' }));
+  });
+
+  it('still shows a failed action on a finished order', () => {
+    sheet({ order: { ...order, status: 'COLLECTED' }, error: 'Order not found.' });
+    expect(bar()).toContainElement(screen.getByRole('alert'));
+  });
+
+  it('hands over through the pickup check, closing itself first, without collecting', () => {
+    const onChangeStatus = vi.fn();
+    const onClose = vi.fn();
+    const onVerify = vi.fn();
+    const ready = { ...order, status: 'READY' as const };
+    sheet({ order: ready, onChangeStatus, onClose, onVerify });
+    fireEvent.click(screen.getByRole('button', { name: 'Hand over' }));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onVerify).toHaveBeenCalledWith(ready);
+    expect(onChangeStatus).not.toHaveBeenCalled();
+  });
+
+  it("says how long the order has waited by the board's clock", () => {
+    sheet({ now: Date.parse(order.createdAt) + 5 * 60_000 });
+    expect(screen.getByText(/5 min ago/)).toBeInTheDocument();
+  });
+});
