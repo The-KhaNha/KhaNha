@@ -28,7 +28,7 @@ export function WeekGrid({ week, onChange, disabled = false }: WeekGridProps) {
   const [copyFrom, setCopyFrom] = useState<number | null>(null);
   return (
     <>
-      <ul className="space-y-3 md:space-y-0 md:divide-y md:divide-line/70 md:rounded-2xl md:border md:border-line/70 md:bg-surface">
+      <ul className="space-y-3 lg:space-y-0 lg:divide-y lg:divide-line/70 lg:rounded-2xl lg:border lg:border-line/70 lg:bg-surface">
         {DAYS.map(({ day, name: dayKey }) => {
           const name = t(dayKey);
           const intervals = week[day] ?? [];
@@ -36,10 +36,10 @@ export function WeekGrid({ week, onChange, disabled = false }: WeekGridProps) {
             <li
               key={day}
               aria-label={name}
-              className="rounded-2xl border border-line/70 bg-surface p-3 md:grid md:grid-cols-[7rem_1fr_auto] md:items-start md:gap-4 md:rounded-none md:border-0"
+              className="rounded-2xl border border-line/70 bg-surface p-3 lg:grid lg:grid-cols-[7rem_1fr_auto] lg:items-start lg:gap-4 lg:rounded-none lg:border-0"
             >
-              <h3 className="text-sm font-bold md:pt-3">{name}</h3>
-              <div className="mt-2 space-y-2 md:mt-0">
+              <h3 className="text-sm font-bold lg:pt-3">{name}</h3>
+              <div className="mt-2 space-y-2 lg:mt-0">
                 {intervals.length === 0 && (
                   <p className="py-2.5 text-sm text-muted">{t('Closed')}</p>
                 )}
@@ -76,7 +76,7 @@ export function WeekGrid({ week, onChange, disabled = false }: WeekGridProps) {
                   </p>
                 )}
               </div>
-              <div className="mt-2 flex flex-wrap gap-2 md:mt-0">
+              <div className="mt-2 flex flex-wrap gap-2 lg:mt-0">
                 <Button
                   wrap
                   variant="tint"

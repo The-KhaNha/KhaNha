@@ -636,6 +636,40 @@ for (const { path, role, status, account, label, setup, ready } of LAYOUT_ROUTES
   });
 }
 
+// Tablets: most staff work on a tablet or a laptop at the counter, and a customer may order from one. Every route again,
+// upright and on its side, then upright at 200% text (a tablet's largest text setting).
+const TABLETS = [
+  { name: 'a tablet upright', width: 768, height: 1024 },
+  { name: 'a tablet on its side', width: 1024, height: 768 },
+] as const;
+
+for (const { path, role, status, account, label, setup, ready } of LAYOUT_ROUTES) {
+  test(`${path}${role ? ` (${role}${status ? `, ${status}` : ''})` : ''}${label ? ` (${label})` : ''} on a tablet: 44px controls, upright and on its side, and at 200% text`, async ({
+    page,
+  }) => {
+    if (role) await signIn(page, role, status, account);
+    await seedCart(page);
+    await setup?.(page);
+    await page.setViewportSize(TABLETS[0]);
+    await page.goto(path);
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await expect(page.locator('main, #root > *').first()).toBeVisible();
+    await ready?.(page);
+    await page.waitForLoadState('networkidle');
+
+    for (const { name, width, height } of TABLETS) {
+      await page.setViewportSize({ width, height });
+      await fitsScreen(page, `on ${name}`);
+      expect(await smallTapTargets(page), `controls under 44px on ${name}`).toEqual([]);
+    }
+    await page.setViewportSize(TABLETS[0]);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    await fitsScreen(page, `on ${TABLETS[0].name} at 200% text`);
+  });
+}
+
 // A slow phone often never gets the web font: the fallback sets text wider, and at 200% text the board's tabs, Pause
 // orders and the hours editor's Add time slot ran past 360px only then (the 2026-12-04 audit, E1). The loop above
 // measures with the web font; these measure without it.

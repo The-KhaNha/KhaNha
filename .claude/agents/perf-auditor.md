@@ -129,7 +129,9 @@ Demo logins: customer `anishka@example.com / test1234`, staff `staff@campuscafe.
      is the `-900.webp` while its `box[0]` (the width in device pixels) is 400 or less means a missing or wrong
      `srcSet` or `sizes` on its `FoodPhoto` or cover `<img>`: HIGH. A 900w pick for a box wider than 400 device pixels
      is correct (the phone-width cover is about 656 at DPR 2): note it, do not flag it.
-3. **Core Web Vitals** at 360×640. Use `browser_resize` first, then `browser_run_code_unsafe` with the observers, the
+3. **Core Web Vitals** at 360×640 (and, when the change touches a staff route, the staff board again at 1024×768 with
+   the same throttling and budgets: most staff work on a tablet or a laptop, where more tiles mount at once). Use
+   `browser_resize` first, then `browser_run_code_unsafe` with the observers, the
    throttling, a cold cache, and a real interaction:
    ```js
    await page.addInitScript(() => {

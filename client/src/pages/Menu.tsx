@@ -280,7 +280,7 @@ export function MenuPage() {
                     placeholderClassName="md:col-span-2 [height:calc(var(--cards)*9.25rem)] md:[height:calc(var(--cards)*4.625rem)]"
                     className={cn(
                       // pt-2/-mt-2: room above the first card for its hover lift and shadow (paint is clipped here).
-                      '-mx-4 -mb-10 space-y-3 px-4 pt-2 pb-10 md:-mx-6 md:grid md:grid-cols-2 md:gap-3 md:space-y-0 md:px-6 [content-visibility:auto]',
+                      '-mx-4 -mb-10 space-y-3 px-4 pt-2 pb-10 md:grid md:grid-cols-2 md:gap-3 md:space-y-0 [content-visibility:auto]',
                       at > 0 ? 'mt-1' : '-mt-2',
                       // A card's row is ~9.25rem: one per row on a phone, two from md.
                       '[contain-intrinsic-size:auto_calc(var(--cards)*9.25rem)] md:[contain-intrinsic-size:auto_calc(var(--cards)*4.625rem)]',

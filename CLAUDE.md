@@ -98,7 +98,7 @@ docs link to it instead of copying. The ownership map (what you changed → whic
 ## 7. Visual fidelity
 
 UI work uses the `@theme` tokens only, asks before building when data, edge states, narrow layouts or copy are
-ambiguous, and passes the visual gate (Playwright at 390px throttled and 1280px) before it is done. Details:
+ambiguous, and passes the visual gate (Playwright at 390px throttled, a 768px tablet and 1280px) before it is done. Details:
 `.claude/rules/frontend.md` §7.
 
 ## 8. Frontend data fetching (STRICTLY ENFORCED)

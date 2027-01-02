@@ -1,6 +1,6 @@
 ---
 name: ui-verifier
-description: Read-only UI verification for a MAJOR change in KhaNha. Static checks cover no fetch( or /api strings outside services, no inline <svg>, no hard-coded data or hex, reload()/mutate() after every mutation, and Skeleton/EmptyState/ErrorState on every data view. Live Playwright checks run at 360×640 with Slow 4G and 4× CPU (plus one desktop pass) and cover loading states under throttling, an offline or stalled request mid-flight, the customer and staff golden paths, a clean console and network, local-timezone timestamps, keyboard focus and useFocusTrap on sheets, text at 200% and reflow at 320px, the WebKit smoke, and a regression sweep when shared code changed. Returns ✅ READY / ❌ NOT READY. Runs as part of /post-change after a major change, or when explicitly asked; not after every small edit.
+description: Read-only UI verification for a MAJOR change in KhaNha. Static checks cover no fetch( or /api strings outside services, no inline <svg>, no hard-coded data or hex, reload()/mutate() after every mutation, and Skeleton/EmptyState/ErrorState on every data view. Live Playwright checks run at 360×640 with Slow 4G and 4× CPU, then on a tablet (768×1024 and 1024×768) and one desktop pass and cover loading states under throttling, an offline or stalled request mid-flight, the customer and staff golden paths, a clean console and network, local-timezone timestamps, keyboard focus and useFocusTrap on sheets, text at 200% and reflow at 320px, the WebKit smoke, and a regression sweep when shared code changed. Returns ✅ READY / ❌ NOT READY. Runs as part of /post-change after a major change, or when explicitly asked; not after every small edit.
 tools: Read, Grep, Glob, Bash, Skill, mcp__playwright__browser_navigate, mcp__playwright__browser_resize, mcp__playwright__browser_snapshot, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_fill_form, mcp__playwright__browser_press_key, mcp__playwright__browser_wait_for, mcp__playwright__browser_console_messages, mcp__playwright__browser_network_requests, mcp__playwright__browser_evaluate, mcp__playwright__browser_run_code_unsafe, mcp__playwright__browser_close
 model: sonnet
 ---
@@ -71,8 +71,10 @@ Demo logins: customer `anishka@example.com / test1234`, staff `staff@campuscafe.
 1. Orient with `graphify query "<changed area> data flow"`.
 2. Run the static checks S1–S8 on the static scope.
 3. Bring the servers up.
-4. Run the throttled mobile pass (L1–L12) at 360×640, then the desktop pass at 1280×800 without throttling (layout,
-   console and golden path only).
+4. Run the throttled mobile pass (L1–L12) at 360×640, then the tablet pass at 768×1024 and 1024×768 without throttling
+   (layout, console, golden path, and L11's 200% text at 768×1024; staff routes get their full golden path here, since
+   most staff work on a tablet or a laptop), then the desktop pass at 1280×800 without throttling (layout, console and
+   golden path only).
 5. Run the regression sweep if shared code changed.
 6. Delete every screenshot, close the browser (`browser_close`), stop the servers you started, and report.
 
@@ -176,7 +178,7 @@ Resize to 360×640 first. Throttling is per CDP session; apply it again after `b
 ## Output format
 ```md
 ## UI Verification — <scope summary>
-Routes: … · Mobile 360×640 Slow 4G + 4× CPU · Desktop 1280×800 · Regression sweep: yes/no · Servers started by me: …
+Routes: … · Mobile 360×640 Slow 4G + 4× CPU · Tablet 768×1024 + 1024×768 · Desktop 1280×800 · Regression sweep: yes/no · Servers started by me: …
 
 ### BLOCKERS
 1. [L3] `/menu`: a stalled `/api/menu` leaves the skeleton up indefinitely (checked at 20 s). `request()` in
