@@ -166,7 +166,11 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
             {t(formError)}
           </p>
         )}
-        {store.whatsappNumber && <WhatsAppLink number={store.whatsappNumber} />}
+        {(store.whatsappChatUrl ?? store.whatsappNumber) && (
+          <WhatsAppLink
+            url={store.whatsappChatUrl ?? `https://wa.me/${store.whatsappNumber ?? ''}`}
+          />
+        )}
         <div className="flex items-center justify-between gap-3 border-t border-line/70 pt-4">
           <p role="status" className="text-caption font-semibold text-success-700">
             {saved && !photo.dirty ? t('Saved') : ''}
@@ -332,10 +336,12 @@ function LocationField({
   );
 }
 
-/** The café's live WhatsApp number as a link and a QR code to print for the counter (P7-B.3b). */
-function WhatsAppLink({ number }: { number: string }) {
+/**
+ * The café's WhatsApp chat link and a QR code to print for the counter (P7-B.3b). On the shared KhaNha number (P16) the
+ * link names the café, so a scan starts on it.
+ */
+function WhatsAppLink({ url }: { url: string }) {
   const t = useT();
-  const url = `https://wa.me/${number}`;
   return (
     <div className="space-y-2 border-t border-line/70 pt-4">
       <p className="font-semibold">{t('Your café on WhatsApp')}</p>

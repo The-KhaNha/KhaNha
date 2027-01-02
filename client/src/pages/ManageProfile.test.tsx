@@ -122,6 +122,17 @@ describe("ManageProfileTab: the café's WhatsApp", () => {
     ).toBeInTheDocument();
   });
 
+  it('on the shared KhaNha number, links a chat that names the café (P16)', () => {
+    const url = `https://wa.me/910000000001?text=${encodeURIComponent('Campus Cafe (campus-cafe)')}`;
+    render(
+      <ManageProfileTab
+        store={{ ...store, whatsappNumber: '910000000001', whatsappChatUrl: url }}
+        onSaved={onSaved}
+      />,
+    );
+    expect(screen.getByRole('link', { name: /wa\.me\/910000000001/ })).toHaveAttribute('href', url);
+  });
+
   it('shows nothing without a live number', () => {
     render(<ManageProfileTab store={{ ...store, whatsappNumber: null }} onSaved={onSaved} />);
     expect(screen.queryByRole('link', { name: /wa\.me/ })).not.toBeInTheDocument();

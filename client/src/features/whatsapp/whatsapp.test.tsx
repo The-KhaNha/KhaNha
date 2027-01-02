@@ -129,14 +129,20 @@ describe('WhatsAppAsk', () => {
   it('offers a retry when the store lookup fails', async () => {
     fetchStoreByRef
       .mockRejectedValueOnce(new ApiError(500, 'INTERNAL', 'Down'))
-      .mockResolvedValueOnce({ id: 's1', whatsapp: { number: '919876543210' } });
+      .mockResolvedValueOnce({
+        id: 's1',
+        whatsapp: { number: '919876543210', chatUrl: 'https://wa.me/919876543210', shared: false },
+      });
     render(<WhatsAppAsk storeId="s1" />);
     fireEvent.click(await screen.findByRole('button', { name: /try again|retry/i }));
     expect(await screen.findByRole('button', { name: 'Open WhatsApp' })).toBeInTheDocument();
   });
 
   it("reads the store when the page has no number (the order page), and shows nothing for one that isn't live", async () => {
-    fetchStoreByRef.mockResolvedValueOnce({ id: 's1', whatsapp: { number: '919876543210' } });
+    fetchStoreByRef.mockResolvedValueOnce({
+      id: 's1',
+      whatsapp: { number: '919876543210', chatUrl: 'https://wa.me/919876543210', shared: false },
+    });
     render(<WhatsAppAsk storeId="s1" />);
     expect(await screen.findByRole('button', { name: 'Open WhatsApp' })).toBeInTheDocument();
     expect(fetchStoreByRef).toHaveBeenCalledWith('s1');

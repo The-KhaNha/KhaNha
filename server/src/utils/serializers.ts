@@ -1,4 +1,6 @@
 import { publicLocation, type PopularityBucket } from '../domain/discovery';
+import { answeringNumber, chatUrl } from '../domain/whatsappNumber';
+import { env } from './env';
 import type { PricingGroup } from '../domain/pricing';
 import { mediaStore } from '../integrations/media';
 import type { QueryData } from '@supabase/supabase-js';
@@ -389,12 +391,27 @@ export function toStoreDto(
     ...etaFields(eta),
     pickupWindowMinutes: store.pickup_window_minutes,
     cancellationPolicy,
-    whatsapp:
-      store.whatsapp_status === 'LIVE' && store.whatsapp_number
-        ? { number: store.whatsapp_number }
-        : null,
+    whatsapp: whatsappOf(store),
     allowOrderNotes: store.allow_order_notes,
     rating,
+  };
+}
+
+/**
+ * The café's WhatsApp as a customer reaches it (P16): the number it answers on (its own LIVE one, else the shared
+ * KhaNha number it is on) and the chat link, which on the shared number names the café. Null when it answers on none.
+ */
+function whatsappOf(store: Tables<'stores'>): StoreDto['whatsapp'] {
+  const platform = {
+    id: env.WHATSAPP_PLATFORM_PHONE_NUMBER_ID,
+    number: env.WHATSAPP_PLATFORM_NUMBER,
+  };
+  const answering = answeringNumber(store, platform);
+  if (!answering?.number) return null;
+  return {
+    number: answering.number,
+    chatUrl: chatUrl(store, platform) ?? `https://wa.me/${answering.number}`,
+    shared: answering.shared,
   };
 }
 
@@ -414,8 +431,8 @@ export function toManagedStoreDto(store: Tables<'stores'>): ManagedStoreDto {
     address: store.address_line,
     contactPhone: store.contact_phone,
     supportWhatsappNumber: store.support_whatsapp_number,
-    whatsappNumber:
-      store.whatsapp_status === 'LIVE' && store.whatsapp_number ? store.whatsapp_number : null,
+    whatsappNumber: whatsappOf(store)?.number ?? null,
+    whatsappChatUrl: whatsappOf(store)?.chatUrl ?? null,
     tagline: store.tagline,
     description: store.description,
     imageUrl: store.image_url,

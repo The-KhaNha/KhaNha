@@ -1,0 +1,124 @@
+import type { Logger } from 'pino';
+import { cafePicker, pickerTap } from '../domain/whatsappBot';
+import { answeringNumber, slugInMessage } from '../domain/whatsappNumber';
+import { whatsAppSender } from '../integrations/whatsapp';
+import { supabaseAdmin } from '../utils/supabase';
+import {
+  chatTurn,
+  markHandled,
+  platformNumber,
+  sharedCafes,
+  type InboundRow,
+} from './whatsappChat.service';
+
+/**
+ * Whether a message is the picker's (P16 PR 02): on the shared number, the customer has no café, the one remembered no
+ * longer answers there (it went LIVE on its own number, left the shared one, or its chat is off), or the message's link
+ * names another café on it (a QR code starts on its café, D3a). A café whose own number is the platform's is its own.
+ */
+export async function needsPicker(row: InboundRow): Promise<boolean> {
+  if (!row.store_id) return true;
+  if (row.phone_number_id !== platformNumber().id) return false;
+  const { data: store } = await supabaseAdmin
+    .from('stores')
+    .select('whatsapp_phone_number_id, whatsapp_number, whatsapp_status, whatsapp_shared')
+    .eq('id', row.store_id)
+    .single()
+    .throwOnError();
+  if (answeringNumber(store, platformNumber())?.shared === false) return false;
+  const cafes = await sharedCafes();
+  if (!cafes.some((c) => c.id === row.store_id)) return true;
+  const slug = row.type === 'text' ? slugInMessage(row.body) : null;
+  if (!slug) return false;
+  const { data: named } = await supabaseAdmin
+    .from('stores')
+    .select('id')
+    .eq('slug', slug)
+    .maybeSingle()
+    .throwOnError();
+  return named !== null && named.id !== row.store_id && cafes.some((c) => c.id === named.id);
+}
+
+/**
+ * A message on the shared KhaNha number from a customer who has not chosen a café (P16 PR 02, D3): the café named in
+ * brackets by its link ("Sakura Corner (sakura-corner)") or tapped in the picker is chosen, and its greeting answers
+ * in the same job; anything else gets "Which café?". A tap names a café only if it is in the list now (the bot trusts no
+ * tap). The route is written before the turn, so a failed turn retried finds the café already chosen.
+ */
+export async function pickCafe(
+  row: InboundRow,
+  requestId: string | null,
+  log: Logger,
+): Promise<string> {
+  const sender = whatsAppSender();
+  if (!sender || row.phone_number_id !== platformNumber().id) {
+    await markHandled(row.id);
+    return 'seen';
+  }
+  const cafes = await sharedCafes();
+  const tap = row.type === 'interactive' ? pickerTap(row.body) : null;
+  let chosen = tap && 'storeId' in tap ? cafes.find((c) => c.id === tap.storeId) : undefined;
+  const slug = row.type === 'text' ? slugInMessage(row.body) : null;
+  if (!chosen && slug) {
+    const { data } = await supabaseAdmin
+      .from('stores')
+      .select('id')
+      .eq('slug', slug)
+      .maybeSingle()
+      .throwOnError();
+    chosen = cafes.find((c) => c.id === data?.id);
+  }
+
+  if (chosen) {
+    // Another café's link while one has the chat: that café's staff lose it to the bot first (one thread, one café; D5).
+    if (row.store_id && row.store_id !== chosen.id)
+      await supabaseAdmin
+        .from('whatsapp_chats')
+        .update({ mode: 'BOT', state: {}, order_id: null })
+        .eq('store_id', row.store_id)
+        .eq('wa_id', row.wa_id)
+        .eq('mode', 'STAFF')
+        .throwOnError();
+    await supabaseAdmin
+      .from('whatsapp_routes')
+      .upsert(
+        {
+          phone_number_id: row.phone_number_id,
+          wa_id: row.wa_id,
+          store_id: chosen.id,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'phone_number_id,wa_id' },
+      )
+      .throwOnError();
+    await supabaseAdmin
+      .from('whatsapp_events')
+      .update({ store_id: chosen.id })
+      .eq('id', row.id)
+      .throwOnError();
+    log.info({ eventRowId: row.id, storeId: chosen.id }, 'WhatsApp café chosen');
+    return chatTurn({ ...row, store_id: chosen.id }, requestId, log, { greet: true });
+  }
+
+  // Marked first, as a command's reply is: a retry never asks twice; a failed send is lost.
+  const { data: marked } = await supabaseAdmin
+    .from('whatsapp_events')
+    .update({ handled_at: new Date().toISOString() })
+    .eq('id', row.id)
+    .is('handled_at', null)
+    .select('id')
+    .throwOnError();
+  if (marked.length === 0) return 'repeat';
+  for (const reply of cafePicker(cafes, tap && 'page' in tap ? tap.page : 0)) {
+    const send =
+      reply.kind === 'interactive'
+        ? sender.sendInteractive(row.phone_number_id, row.wa_id, reply.interactive)
+        : reply.kind === 'text'
+          ? sender.sendText(row.phone_number_id, row.wa_id, reply.text)
+          : null;
+    await send?.catch((err: unknown) => {
+      log.warn({ err, eventRowId: row.id }, 'WhatsApp café picker not sent');
+    });
+  }
+  return 'picker';
+}

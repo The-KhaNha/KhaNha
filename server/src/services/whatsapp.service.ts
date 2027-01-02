@@ -24,7 +24,9 @@ import { isEnabled } from './flags.service';
 import { notificationForSend, orderFacts, whatsappOn } from './notification.service';
 import { getOrder } from './order.service';
 import { getActiveStore, invalidateStore } from './store.service';
-import { chatTurn, touchChat } from './whatsappChat.service';
+import { chatTurn, platformNumber, touchChat } from './whatsappChat.service';
+import { needsPicker, pickCafe } from './whatsappPicker.service';
+import { answeringNumber } from '../domain/whatsappNumber';
 import { audited } from './team.service';
 
 // WhatsApp (P7-B.3a, ADR-013, docs/JOBS.md "WhatsApp"). Phone numbers, WhatsApp ids, message texts and link codes
@@ -100,9 +102,11 @@ export async function receiveWebhook(
         p_title: message.title ?? undefined,
         p_media_id: message.media?.id,
         p_media_mime: message.media?.mime,
+        p_shared_number_id: env.WHATSAPP_PLATFORM_PHONE_NUMBER_ID,
       })
       .throwOnError();
-    if (data === 'NEW') counts.stored += 1;
+    // NEEDS_STORE: on the shared number with no café chosen yet; the worker asks which (P16 PR 02).
+    if (data === 'NEW' || data === 'NEEDS_STORE') counts.stored += 1;
     else if (data === 'REPEAT') counts.repeats += 1;
     else counts.unknownNumber += 1;
   }
@@ -127,7 +131,7 @@ export function verificationChallenge(query: Record<string, unknown>): string | 
 // A store's number (admin)
 
 const STORE_WHATSAPP_SELECT =
-  'id, name, whatsapp_phone_number_id, whatsapp_number, whatsapp_status, brand:brands!stores_brand_id_fkey!inner(name)';
+  'id, name, whatsapp_phone_number_id, whatsapp_number, whatsapp_status, whatsapp_shared, brand:brands!stores_brand_id_fkey!inner(name)';
 
 type StoreWhatsAppRow = {
   id: string;
@@ -135,6 +139,7 @@ type StoreWhatsAppRow = {
   whatsapp_phone_number_id: string | null;
   whatsapp_number: string | null;
   whatsapp_status: string;
+  whatsapp_shared: boolean;
   brand: { name: string };
 };
 
@@ -145,6 +150,7 @@ const toStoreWhatsAppDto = (row: StoreWhatsAppRow): StoreWhatsAppDto => ({
   phoneNumberId: row.whatsapp_phone_number_id,
   number: row.whatsapp_number,
   status: row.whatsapp_status as WhatsAppStatus,
+  shared: row.whatsapp_shared,
 });
 
 /** Every branch (not templates) with its WhatsApp number, by brand and name. Never cached: the numbers are an admin's. */
@@ -173,6 +179,7 @@ export async function setStoreWhatsApp(
           whatsapp_phone_number_id: input.phoneNumberId,
           whatsapp_number: input.number,
           whatsapp_status: input.status,
+          ...(input.shared !== undefined && { whatsapp_shared: input.shared }),
         })
         .eq('id', storeId)
         .eq('is_template', false)
@@ -220,16 +227,15 @@ async function linkWaiting(row: { wa_id: string; received_at: string }) {
 export const hashLinkCode = (code: string) =>
   createHash('sha256').update(code.toUpperCase()).digest('hex');
 
-/** The store's live WhatsApp number when the customer may link through it, else 409 WHATSAPP_NOT_AVAILABLE. */
+/**
+ * The number the customer links through, the one the café answers on (its own LIVE one, or the shared KhaNha number,
+ * P16), else 409 WHATSAPP_NOT_AVAILABLE.
+ */
 async function liveNumber(storeId: string, userId: string): Promise<string> {
   const store = await getActiveStore(storeId);
-  if (
-    store.whatsapp_status !== 'LIVE' ||
-    !store.whatsapp_number ||
-    !(await whatsappOn(storeId, userId))
-  )
-    throw whatsappNotAvailable();
-  return store.whatsapp_number;
+  const number = answeringNumber(store, platformNumber())?.number;
+  if (!number || !(await whatsappOn(storeId, userId))) throw whatsappNotAvailable();
+  return number;
 }
 
 /**
@@ -405,7 +411,10 @@ export async function handleInbound(eventRowId: string, requestId: string | null
   }
 
   if (!reply) {
-    const handled = await chatTurn(row, requestId, log);
+    // On the shared number with no café chosen yet (P16): the picker asks which, or starts the one named.
+    const handled = (await needsPicker(row))
+      ? await pickCafe(row, requestId, log)
+      : await chatTurn(row, requestId, log);
     log.info({ eventRowId, command: 'none', handled }, 'WhatsApp message handled');
     return handled;
   }
@@ -471,14 +480,15 @@ export async function sendWhatsAppNotification(
       .throwOnError(),
     supabaseAdmin
       .from('stores')
-      .select('whatsapp_phone_number_id, whatsapp_status')
+      .select('whatsapp_phone_number_id, whatsapp_number, whatsapp_status, whatsapp_shared')
       .eq('id', storeId)
       .maybeSingle()
       .throwOnError(),
   ]);
   if (!profile?.whatsapp_id || !profile.whatsapp_opt_in_at) return skipped('not linked');
-  if (store?.whatsapp_status !== 'LIVE' || !store.whatsapp_phone_number_id)
-    return skipped('no number');
+  // From the café's own LIVE number, else the shared KhaNha number it is on (P16, D2); the template names the café.
+  const from = store && answeringNumber(store, platformNumber())?.id;
+  if (!from) return skipped('no number');
 
   const { data: claim } = await supabaseAdmin
     .rpc('claim_whatsapp_send', {
@@ -494,7 +504,7 @@ export async function sendWhatsAppNotification(
     return 'capped';
   }
   try {
-    await sender.sendTemplate(store.whatsapp_phone_number_id, profile.whatsapp_id, {
+    await sender.sendTemplate(from, profile.whatsapp_id, {
       name: template.whatsapp.name,
       language: WHATSAPP_TEMPLATE_LANGUAGE,
       bodyParams: template.whatsapp.params(found.facts),

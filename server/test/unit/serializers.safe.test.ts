@@ -71,6 +71,7 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     whatsapp_phone_number_id: null,
     whatsapp_number: null,
     whatsapp_status: 'OFF',
+    whatsapp_shared: false,
     allow_order_notes: true,
     support_whatsapp_number: null,
     whatsapp_inbox_enabled: true,
@@ -274,11 +275,45 @@ describe('toStoreDto', () => {
       toStoreDto(store({ ...numbered, whatsapp_status: 'LIVE' }), open, policy, eta, null).whatsapp,
     ).toEqual({
       number: '919876543210',
+      chatUrl: 'https://wa.me/919876543210',
+      shared: false,
     });
     expect(
       toStoreDto(store({ ...numbered, whatsapp_status: 'PENDING' }), open, policy, eta, null)
         .whatsapp,
     ).toBeNull();
+  });
+
+  it('answers on the shared KhaNha number for a café on it without a LIVE number, its link naming the café (P16)', () => {
+    const eta = { low: 12, high: 15 };
+    // APP_ENV=local: the platform number's published placeholder (env.ts).
+    const shared = toStoreDto(
+      store({ whatsapp_shared: true, whatsapp_status: 'OFF' }),
+      open,
+      policy,
+      eta,
+      null,
+    ).whatsapp;
+    expect(shared).toEqual({
+      number: '910000000001',
+      chatUrl: `https://wa.me/910000000001?text=${encodeURIComponent('Campus Cafe (campus-cafe)')}`,
+      shared: true,
+    });
+    // The café's own LIVE number wins.
+    expect(
+      toStoreDto(
+        store({
+          whatsapp_shared: true,
+          whatsapp_status: 'LIVE',
+          whatsapp_phone_number_id: '1065',
+          whatsapp_number: '919876543210',
+        }),
+        open,
+        policy,
+        eta,
+        null,
+      ).whatsapp?.shared,
+    ).toBe(false);
   });
 
   it('passes through a null image', () => {

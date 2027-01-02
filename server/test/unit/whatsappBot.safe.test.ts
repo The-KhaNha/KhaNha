@@ -5,6 +5,9 @@ import { describe, expect, it } from 'vitest';
 import {
   botNeeds,
   botTurn,
+  cafePicker,
+  pickerTap,
+  PICKER_PAGE,
   LIST_ITEMS_PER_MESSAGE,
   type BotChat,
   type BotFacts,
@@ -17,6 +20,7 @@ import {
 const MENU_URL = 'https://app.test/s/chai/menu';
 const store = (o: Partial<BotStore> = {}): BotStore => ({
   name: 'Chai Point',
+  shared: false,
   menuUrl: MENU_URL,
   isOpen: true,
   openLabel: null,
@@ -512,5 +516,50 @@ describe('ordering in the chat (whatsapp_ordering)', () => {
       botTurn(chat({ cart: [{ itemId: tea.id, quantity: 1 }] }), tap('REVIEW'), on()),
     ];
     for (const turn of turns) expect(shown(turn)).toContain(MENU_URL);
+  });
+});
+
+describe('the shared KhaNha number (P16 PR 02)', () => {
+  const shared = (o: Partial<BotFacts> = {}) => facts(o, { shared: true });
+
+  it('offers Switch café in the greeting only on the shared number', () => {
+    expect(rowIds(botTurn(chat(), say('hi'), shared()).replies[2])).toContain('SWITCH');
+    expect(rowIds(botTurn(chat(), say('hi'), facts()).replies[2])).not.toContain('SWITCH');
+  });
+
+  it('switches café: asks again, and hands a staff chat back to the bot first (D5)', () => {
+    expect(botTurn(chat(), tap('SWITCH'), shared())).toMatchObject({
+      replies: [],
+      effects: [{ type: 'switch' }],
+    });
+    const fromStaff = botTurn(chat({ mode: 'STAFF' }), tap('SWITCH'), shared());
+    expect(fromStaff.chat.mode).toBe('BOT');
+    expect(fromStaff.effects).toEqual([{ type: 'release' }, { type: 'switch' }]);
+    // A forged SWITCH on a café's own number is no switch.
+    expect(botTurn(chat(), tap('SWITCH'), facts()).effects).not.toContainEqual({ type: 'switch' });
+  });
+
+  it('lists the cafés a page at a time, with More until the last page', () => {
+    const cafes = Array.from({ length: PICKER_PAGE + 2 }, (_, i) => ({
+      id: `id-${i}`,
+      name: `Café ${i}`,
+      area: i === 0 ? 'North gate' : null,
+    }));
+    const first = rowIds(cafePicker(cafes, 0)[0]);
+    expect(first).toHaveLength(PICKER_PAGE + 1);
+    expect(first.at(-1)).toBe('STORES:1');
+    const second = rowIds(cafePicker(cafes, 1)[0]);
+    expect(second).toEqual(['STORE:id-9', 'STORE:id-10']);
+    // Past the end is the last page, never an empty list.
+    expect(rowIds(cafePicker(cafes, 7)[0])).toEqual(second);
+    expect(cafePicker([], 0)[0]).toMatchObject({ kind: 'text' });
+  });
+
+  it('reads a picker tap as a café or a page, and nothing else', () => {
+    expect(pickerTap('STORE:abc')).toEqual({ storeId: 'abc' });
+    expect(pickerTap('STORES:2')).toEqual({ page: 2 });
+    expect(pickerTap('STORES:x')).toBeNull();
+    expect(pickerTap('CHAT')).toBeNull();
+    expect(pickerTap(null)).toBeNull();
   });
 });

@@ -54,6 +54,8 @@ export interface StoreWhatsApp {
   phoneNumberId: string | null;
   number: string | null;
   status: 'OFF' | 'PENDING' | 'LIVE';
+  /** On the platform's shared KhaNha number (P16): used while the café has no LIVE number of its own. */
+  shared: boolean;
 }
 
 /** POST /api/me/whatsapp/link-code: the link that opens the café's chat with the code typed in. */
@@ -146,7 +148,11 @@ export interface Store {
   /** The store's cancellation policy (P5 PR 04); copies cached before it were dropped by the v3 `CACHE_PREFIX`. */
   cancellationPolicy: CancellationPolicy;
   /** The café's WhatsApp number while it is live, digits with the country code (P7-B.3a); v9 `CACHE_PREFIX`. */
-  whatsapp: { number: string } | null;
+  /**
+   * The café's WhatsApp (P7-B.3a; P16): the number it answers on, its chat link (on the shared KhaNha number, the link
+   * names the café), and whether it is the shared number. Null when it answers on none.
+   */
+  whatsapp: { number: string; chatUrl: string; shared: boolean } | null;
   /** Whether the café takes a note with an order (P7-B.5); a pre-order also needs its window to allow one. v13 `CACHE_PREFIX`. */
   allowOrderNotes: boolean;
   /** The café's stars from published reviews (P7.5); null while it has too few. v14 `CACHE_PREFIX`. */
@@ -281,6 +287,8 @@ export interface ManagedStore {
   supportWhatsappNumber: string | null;
   /** The store's live WhatsApp number, for its wa.me link and QR code; null unless LIVE. */
   whatsappNumber: string | null;
+  /** The café's chat link, for its printed QR code (P16); null when it answers on no number. */
+  whatsappChatUrl: string | null;
   tagline: string;
   description: string;
   imageUrl: string | null;

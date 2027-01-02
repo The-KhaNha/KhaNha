@@ -180,7 +180,7 @@ told apart by `process`.
 `uploads` and `failed`, once a night, and `warn` "Media sweep skipped an upload" with `err` and `uploadId`:
 expected, but worth noticing; `paymentsHandler`'s `info` "Payment event handled" and `error` "Refund needs manual review" with `refundId` and `attempts`, the last attempt of a refund, which then waits for a person; `whatsappHandler`'s `info` "WhatsApp photo stored" with
 `messageId` and `uploadId`, and `warn` "WhatsApp photo not kept" with `messageId` and `reason`, never the media id or
-its link) use the logger it is given.
+its link; `info` "WhatsApp café chosen" with `eventRowId` and `storeId`, and `warn` "WhatsApp café picker not sent" with `err` and `eventRowId`) use the logger it is given.
 
 ### The reconciler
 

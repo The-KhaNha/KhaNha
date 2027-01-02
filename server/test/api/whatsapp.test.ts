@@ -55,7 +55,11 @@ describe("a store's number (PATCH /api/admin/stores/:storeId/whatsapp)", () => {
     }
     // The write invalidated the cached store read.
     const after = await request(server).get(`/api/stores/${store.a}`);
-    expect(after.body.store.whatsapp).toEqual({ number: `9198765${numberId.a.slice(0, 5)}` });
+    expect(after.body.store.whatsapp).toEqual({
+      number: `9198765${numberId.a.slice(0, 5)}`,
+      chatUrl: `https://wa.me/9198765${numberId.a.slice(0, 5)}`,
+      shared: false,
+    });
     const { data: audit } = await supabaseAdmin
       .from('audit_log')
       .select('actor_id')
@@ -63,6 +67,34 @@ describe("a store's number (PATCH /api/admin/stores/:storeId/whatsapp)", () => {
       .eq('action', 'store_whatsapp.changed')
       .throwOnError();
     expect(audit.map((row) => row.actor_id)).toEqual([admin.id]);
+  });
+
+  it('an admin puts a café on the shared KhaNha number and takes it off, audited; left out, it stays (P16)', async () => {
+    const on = await set(admin, store.off, {
+      phoneNumberId: null,
+      number: null,
+      status: 'OFF',
+      shared: true,
+    });
+    expect(on.status).toBe(200);
+    expect(on.body.store).toMatchObject({ storeId: store.off, shared: true });
+    // An older admin client sends no `shared`: the café stays where it was.
+    const kept = await set(admin, store.off, { phoneNumberId: null, number: null, status: 'OFF' });
+    expect(kept.body.store.shared).toBe(true);
+    const off = await set(admin, store.off, {
+      phoneNumberId: null,
+      number: null,
+      status: 'OFF',
+      shared: false,
+    });
+    expect(off.body.store.shared).toBe(false);
+    const { data: audit } = await supabaseAdmin
+      .from('audit_log')
+      .select('id')
+      .eq('entity_id', store.off)
+      .eq('action', 'store_whatsapp.changed')
+      .throwOnError();
+    expect(audit.length).toBeGreaterThanOrEqual(2);
   });
 
   it('a number another store holds is 409, an unknown store 404, a customer 403', async () => {

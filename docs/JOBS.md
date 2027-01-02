@@ -167,11 +167,11 @@ or `fake`, none while `WHATSAPP_PROVIDER=none`).
   `order_confirmed` with the order label, the café and the pickup time ("4:35 PM"; with its day for a pre-order, "25 Dec,
   7:30 PM"); with `acceptance_flow` on, `order.accepted` →
   `order_confirmed` too and `order.rejected` → `order_rejected`; `order.ready` → `order_ready`;
-  `order.cancelled` → `order_cancelled`), a linked and opted-in customer, `notifications_whatsapp` on and a `LIVE`
-  café. The handler checks all of that again (a STOP or an unlink since then sends nothing), skips a notification
+  `order.cancelled` → `order_cancelled`), a linked and opted-in customer, `notifications_whatsapp` on and a café that
+  answers on a number. The handler checks all of that again (a STOP or an unlink since then sends nothing), skips a notification
   older than the push staleness rule, takes a place under `whatsapp_monthly_template_cap` with `claim_whatsapp_send`
   (`CAPPED` sends nothing and logs `info` "WhatsApp monthly cap reached"; `SENT` means a retry after Meta accepted it), and
-  sends the template **from the order's café's number** with a "View order" button that opens the order page.
+  sends the template **from the number the order's café answers on** (its own `LIVE` one, else the shared KhaNha number) with a "View order" button that opens the order page.
   A network error, 429, 5xx or one of Meta's throttling codes is retried with backoff, then dead-lettered; any other
   refusal is dead-lettered at once. Only a confirmed refusal gives its place under the cap back; a retryable failure may
   have been accepted, so it keeps its place, even dead-lettered, until the claim moves to another month or is purged. Templates are in English; Meta must approve each name before a café goes live
@@ -180,6 +180,12 @@ or `fake`, none while `WHATSAPP_PROVIDER=none`).
   to the handler, which reads the row: a chat linked by its number moves to Meta's business-scoped id once a
   message carries one, `LINK <code>` runs `link_whatsapp`, `STOP` clears the opt-in (matched by the id or the
   number), anything else is the bot's (below). The row is marked handled before the reply, so a failed reply is lost, never sent twice.
+  On the shared KhaNha number `record_whatsapp_event` answers `NEEDS_STORE` for a sender with no café chosen (the
+  webhook counts it as stored). The handler runs `LINK` and `STOP` as usual and gives anything else to `pickCafe`
+  (`whatsappPicker.service.ts`): a tap on a café in the current list, or a slug in brackets, saves the route
+  (`whatsapp_routes`) and answers with that café's greeting in the same job; otherwise the event is marked handled and
+  sent "Which café?" (a failed send is lost, logged `warn`). "Switch café" deletes the route. Unused routes are purged
+  with the chats.
   Replies are free-form texts inside the 24-hour window the customer just opened.
   A message waits for the same sender's older unhandled ones (each runs first, oldest first), so a complaint's text
   follows its "Report a problem" tap; only a `STOP` goes on past an older one that fails, and never past a `LINK`
@@ -195,13 +201,13 @@ or `fake`, none while `WHATSAPP_PROVIDER=none`).
   file), the message is `FAILED` and logged `warn` "WhatsApp photo not kept". A message no longer `PENDING` is
   skipped. The picture lasts as long as its message: after `purge_whatsapp_messages` (90 days) nothing shows the
   upload, and the next `media-sweep` removes it, up to about a day later.
-- **The chat (P7-B.3b/3c).** While `whatsapp_chat` is on for an `ACTIVE` store with a `LIVE` number, the handler
+- **The chat (P7-B.3b/3c).** While `whatsapp_chat` is on for an `ACTIVE` store that answers on a number, the handler
   (`whatsappChat.service.chatTurn`) upserts the chat `(store_id, wa_id)` with `last_inbound_at` (Meta's time for the
   message, `sent_at`, so a webhook Meta delivered late does not reopen the café's window), loads only what this
   message needs (`botNeeds`: the linked profile's orders at this café, one order, the menu), runs the pure
   `domain/whatsappBot.ts`, saves what the turn changed of the chat's mode, state and cart (on "Review and pay", the [cart handoff](API.md#the-cart-handoff) in the same commit) and, in that commit, the
   turn's messages (the customer's and the bot's replies, [SCHEMA.md](SCHEMA.md#whatsapp_messages)), opens a complaint for "Report a problem", then sends the replies in order from
-  the café's number (a failed one stops the rest; logged `warn` "WhatsApp bot reply failed"). A message to a number
+  the number the message came to (a failed one stops the rest; logged `warn` "WhatsApp bot reply failed"). A message to a number
   the café no longer holds (it changed before the worker got there; read from the database, not the cached store) is marked handled and answered by no one. A
   handover is stamped when its turn commits, so the inbox's 24 hours (`hand_back_chats`) start when the staff can see
   it. A complaint from the chat counts against `RATE_LIMIT_COMPLAINT_MAX` per account, in the worker's own memory (as

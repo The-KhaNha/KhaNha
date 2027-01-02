@@ -31,6 +31,8 @@ export const storeWhatsAppSchema = z
     phoneNumberId: phoneNumberId.nullable(),
     number: waNumber.nullable(),
     status: z.enum(WHATSAPP_STATUSES, 'Status must be OFF, PENDING or LIVE.'),
+    /** On the platform's shared KhaNha number (P16, D2); left out, it stays as it is (an older admin client). */
+    shared: z.boolean().optional(),
   })
   .strict()
   .refine((v) => v.status !== 'LIVE' || (v.phoneNumberId !== null && v.number !== null), {

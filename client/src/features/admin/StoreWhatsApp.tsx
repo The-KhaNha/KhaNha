@@ -11,6 +11,7 @@ import { Pill } from '../../components/Pill';
 import { Select } from '../../components/Select';
 import { Sheet } from '../../components/Sheet';
 import { Skeleton } from '../../components/Skeleton';
+import { Switch } from '../../components/Switch';
 import { errorText } from '../../lib/errorText';
 import { useResource } from '../../lib/useResource';
 import { fetchStoreWhatsApp, setStoreWhatsApp } from '../../services/whatsapp';
@@ -99,6 +100,7 @@ export function StoreWhatsApp({ monthlyCap }: { monthlyCap?: number }) {
                     <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
                       <Pill tone={whatsAppTone(store.status)}>{statusLabel(store.status)}</Pill>
                       {store.number && <span className="tabular-nums">+{store.number}</span>}
+                      {store.shared && <Pill tone="slate">KhaNha number</Pill>}
                     </p>
                   </div>
                   <Button
@@ -161,6 +163,7 @@ function NumberSheet({
   const [phoneNumberId, setPhoneNumberId] = useState(store.phoneNumberId ?? '');
   const [number, setNumber] = useState(store.number ?? '');
   const [status, setStatus] = useState(store.status);
+  const [shared, setShared] = useState(store.shared);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<{ field?: string; text: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -190,6 +193,7 @@ function NumberSheet({
         phoneNumberId: phoneNumberId.trim() || null,
         number: number.trim() || null,
         status,
+        shared,
       });
       onSaved(saved, attempt);
       // Only the sheet that saved closes itself: after Back, a newer one may be open with a draft.
@@ -235,6 +239,12 @@ function NumberSheet({
           value={status}
           options={STATUS_OPTIONS}
           onChange={(value) => setStatus(value as StoreWhatsAppRow['status'])}
+        />
+        <Switch
+          checked={shared}
+          onChange={setShared}
+          disabled={saving}
+          label="On the KhaNha number: customers reach this café through KhaNha's shared WhatsApp while it has no live number of its own"
         />
         {failure && failure.field !== 'phoneNumberId' && failure.field !== 'number' && (
           <p role="alert" className="text-sm font-semibold text-brand-700">

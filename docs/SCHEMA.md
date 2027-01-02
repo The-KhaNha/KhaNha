@@ -150,6 +150,7 @@ a new file (see [DEPLOYMENT.md](DEPLOYMENT.md#schema-changes)).
 | `20270101100100_favourite_stores.sql`                  | P12 PR 04: `favourite_stores` (RLS on, `service_role` only) and its store index; `site_settings.max_favourite_stores`; `add_favourite_store()` and `favourite_stores_of()` (`service_role` only); `delete_own_account` (re-created) also deletes the person's favourites                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `20270101120000_whatsapp_history.sql`                  | P16 PR 04: adds `whatsapp_events.title`, `whatsapp_messages.kind` and `from_bot`, the index `whatsapp_chats_recent_idx` and `list_store_chats()`; drops `record_whatsapp_event()` and `apply_chat_turn()` and creates them again with `p_title` and `p_transcript`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `20270102060106_whatsapp_media.sql`                    | P16 PR 06: adds `whatsapp_events.media_id` and `media_mime`; `whatsapp_messages.kind` `image` and `sticker`, `media_id`, `media_status`, `media_upload_id`, their CHECKs and `whatsapp_messages_media_upload_id_idx`; subscribes `whatsapp.media` to `q_whatsapp`; drops `record_whatsapp_event()` and creates it with `p_media_id` and `p_media_mime`; replaces `apply_chat_turn()` and `media_upload_shown()`; adds `store_whatsapp_media()` (`service_role` only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `20270102063934_whatsapp_shared_number.sql`            | P16 PRs 01–03: adds `stores.whatsapp_shared` and `whatsapp_routes` (with `whatsapp_routes_store_id_idx`; RLS on, `service_role` only); drops `record_whatsapp_event()` and creates it with `p_shared_number_id`; replaces `purge_whatsapp_messages()` to purge unused routes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ## Enums
 
@@ -348,6 +349,7 @@ Five rows in the demo seed: Campus Cafe, two branches of Brew Lane, and each bra
 | `whatsapp_phone_number_id`        | text                                | yes                                                                               |                     | unique; 1 to 32 digits; Meta's id of the café's number, what the webhook names (P7-B.3a)                                                                                                                                |
 | `whatsapp_number`                 | text                                | yes                                                                               |                     | 10 to 15 digits with the country code; the `wa.me` link and `StoreDto.whatsapp`                                                                                                                                         |
 | `whatsapp_status`                 | text                                | no                                                                                | `'OFF'`             | `OFF`, `PENDING` (being registered with Meta) or `LIVE`; `LIVE` needs both columns above (`stores_whatsapp_live_check`). Audited by `stores_whatsapp_audit` (`store_whatsapp.changed`)                                  |
+| `whatsapp_shared`                 | boolean                             | no                                                                                | `false`             | on the platform's shared KhaNha number (P16), set by an admin; the café's own `LIVE` number wins                                                                                                                        |
 | `support_whatsapp_number`         | text                                | yes                                                                               |                     | 10 to 15 digits; the café's own WhatsApp number, one a person answers (P7-B.3b, `store.profile`); the bot links it. Audited by `stores_chat_audit` (`store_chat.changed`)                                               |
 | `whatsapp_inbox_enabled`          | boolean                             | no                                                                                | `true`              | "Message the café" may hand a chat to the staff inbox (`settings.edit`). Audited by `stores_chat_audit`                                                                                                                 |
 | `pickup_window_minutes`           | integer                             | no                                                                                | `30`                | store setting; check 10–240: minutes a `READY` order waits at the counter (`orders.pickup_deadline` = `ready_at` plus this) before `expire_pickup_windows` expires it                                                   |
@@ -1386,6 +1388,7 @@ The primary key is `(user_id, store_id)`.
 | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `brands_owner_id_idx`                                                                                     | `brands (owner_id)`                                                                                                                     |
 | `whatsapp_chats_recent_idx`                                                                               | `whatsapp_chats (store_id, last_inbound_at desc, id desc)`: the chat list's pages                                                       |
+| `whatsapp_routes_store_id_idx`                                                                            | `whatsapp_routes (store_id)`                                                                                                            |
 | `cart_handoffs_store_id_idx`, `cart_handoffs_chat_id_idx`, `cart_handoffs_expires_at_idx`                 | `cart_handoffs (store_id)`, `(chat_id)`, `(expires_at)`                                                                                 |
 | `cart_handoffs_order_id_idx`                                                                              | `cart_handoffs (order_id) where order_id is not null`                                                                                   |
 | `analytics_item_daily_menu_item_idx`                                                                      | `analytics_item_daily (menu_item_id)`                                                                                                   |
@@ -1473,7 +1476,7 @@ write for one small nightly scan.
 ### whatsapp_events
 
 Added by `20261221140000_whatsapp_numbers.sql` (P7-B PR 19). One row per WhatsApp message Meta delivered to a café's
-number, written only by `record_whatsapp_event`, so a message Meta sends twice is handled once. Purged 14 days after
+number or the shared KhaNha number, written only by `record_whatsapp_event`, so a message Meta sends twice is handled once. Purged 14 days after
 it arrived by `purge-whatsapp-events` (21:32 UTC). The sender and the text are personal: never logged.
 
 | Column            | Type        | Null | Default             | Notes                                                                                                                                                     |
@@ -1481,7 +1484,7 @@ it arrived by `purge-whatsapp-events` (21:32 UTC). The sender and the text are p
 | `id`              | uuid        | no   | `gen_random_uuid()` | primary key; the `whatsapp.received` event's aggregate                                                                                                    |
 | `message_id`      | text        | no   |                     | unique; Meta's `wamid`                                                                                                                                    |
 | `phone_number_id` | text        | no   |                     | the number it was sent to                                                                                                                                 |
-| `store_id`        | uuid        | yes  |                     | references `stores (id)` on delete set null; the café that holds that number                                                                              |
+| `store_id`        | uuid        | yes  |                     | references `stores (id)` on delete set null; the café that holds that number, or the one chosen on the shared number (null until chosen)                  |
 | `wa_id`           | text        | no   |                     | the sender: business-scoped user id, else number                                                                                                          |
 | `sender_phone`    | text        | yes  |                     | the sender's number, when Meta sends it                                                                                                                   |
 | `type`            | text        | no   |                     | `text`, `image`, …                                                                                                                                        |
@@ -1508,6 +1511,20 @@ nothing, for an id already among the rows.
 | `phone_hash` | text        | no   |          | SHA-256 of the number: only "the same number" is needed                                                                                          |
 | `sent_at`    | timestamptz | no   |          | indexed alone, with `user_id` and with `phone_hash`                                                                                              |
 | `webhook_id` | text        | yes  |          | the hook call's `webhook-id`, unique where set (`20261227100000_phone_code_webhook_id.sql`): a call delivered again is not counted or sent again |
+
+### whatsapp_routes
+
+Added by `20270102063934_whatsapp_shared_number.sql` (P16). Which café a customer on the shared KhaNha number is
+talking to. Written by the worker when the customer chooses (`whatsappPicker.service.ts`), deleted by "Switch café",
+read and refreshed by `record_whatsapp_event`, and deleted by `purge_whatsapp_messages` after 90 days unused. RLS on
+with no policy, `service_role` only. `wa_id` is personal: never logged.
+
+| Column            | Type        | Null | Default | Notes                                                              |
+| ----------------- | ----------- | ---- | ------- | ------------------------------------------------------------------ |
+| `phone_number_id` | text        | no   |         | at most 32 characters; the shared number; primary key with `wa_id` |
+| `wa_id`           | text        | no   |         | at most 160 characters; who writes                                 |
+| `store_id`        | uuid        | no   |         | references `stores (id)` on delete cascade                         |
+| `updated_at`      | timestamptz | no   | `now()` | when the café was chosen or a message last routed by it            |
 
 ### whatsapp_link_codes
 
@@ -2372,13 +2389,17 @@ IST). P0001 messages: none.
 
 ### WhatsApp functions (P7-B.3a)
 
-- `record_whatsapp_event(p_message_id, p_phone_number_id, p_wa_id, p_sender_phone, p_type, p_body, p_request_id, p_sender_name, p_sent_at, p_title, p_media_id, p_media_mime)`
-  (`p_sent_at` Meta's time for the message, stored as `sent_at` no later than now; `p_title`, optional, the tapped choice's label; `p_media_id` and `p_media_mime`, optional, a photo's or sticker's) returns `NEW`, `REPEAT` (that `message_id` is already stored; nothing changes) or `UNKNOWN_NUMBER` (no store
+- `record_whatsapp_event(p_message_id, p_phone_number_id, p_wa_id, p_sender_phone, p_type, p_body, p_request_id, p_sender_name, p_sent_at, p_title, p_media_id, p_media_mime, p_shared_number_id)`
+  (`p_sent_at` Meta's time for the message, stored as `sent_at` no later than now; `p_title`, optional, the tapped choice's label; `p_media_id` and `p_media_mime`, optional, a photo's or sticker's; `p_shared_number_id`, optional, the shared KhaNha number's id) returns `NEW`, `NEEDS_STORE`, `REPEAT` (that `message_id` is already stored; nothing changes) or `UNKNOWN_NUMBER` (no store
   holds `p_phone_number_id`; the row is still kept, with `store_id` null, so the sender and the text of a message to an
   unknown number are retained until `purge_whatsapp_events()` deletes them after 14 days; no event is emitted). On
   `NEW` it inserts the row and emits `whatsapp.received`
   (aggregate `whatsapp_event`, the store, payload `{}`, actor `{ type: 'WEBHOOK' }`), so the worker reads the
   message from the row and the queue carries no personal data.
+  A café's own number is matched first. On `p_shared_number_id` the store is the sender's `whatsapp_routes` row while
+  that café is still `whatsapp_shared` and `ACTIVE` (the row's `updated_at` is then set to now). Without one the row is
+  stored with no store, `whatsapp.received` is emitted all the same and the answer is `NEEDS_STORE`: the worker asks
+  which café.
 - `link_whatsapp(p_code_hash, p_wa_id, p_sender_phone, p_now default now(), p_request_id)` returns `LINKED`,
   `INVALID` (no such code, used or expired: one answer for all three) or `TAKEN` (another profile holds the chat
   under either of its keys, `p_wa_id` or `p_sender_phone`, or links it in a racing transaction: the
@@ -2398,8 +2419,8 @@ IST). P0001 messages: none.
   fewer, the unsent row deleted when none is left; a sent row is never touched. Under the same advisory lock.
 - `hand_back_chats(p_now default now())` (P7-B PR 23) sets every `STAFF` chat whose handover and last staff reply are
   both more than 24 hours old back to `BOT`, and returns how many; pg_cron job `hand-back-chats` every 10 minutes.
-- `purge_whatsapp_messages(p_now default now(), p_keep default '90 days')` deletes older chat messages; nightly job
-  `purge-whatsapp-messages`.
+- `purge_whatsapp_messages(p_now default now(), p_keep default '90 days')` deletes older chat messages, and `whatsapp_routes`
+  rows unused as long (the count returned is the messages'); nightly job `purge-whatsapp-messages`.
 - `store_whatsapp_media(p_message_id, p_upload_id, p_original_key, p_content_type, p_byte_size, p_request_id default null, p_actor default SYSTEM)`
   returns boolean (`service_role` only): under the message's lock, inserts a `PRIVATE`, `UPLOADED`
   [`media_uploads`](#media_uploads) row, sets the message `STORED` (clearing `media_id`) and emits `media.uploaded`.
@@ -2962,6 +2983,6 @@ never read (a later SQL edit would carry the last admin's id).
 - `announcements` is `select`, `insert`, `update` and `delete` for `service_role` only; `trending_items` is `EXECUTE` for `service_role` only.
 - `favourite_stores` is `select`, `insert` and `delete` for `service_role` only; `add_favourite_store`,
   `favourite_stores_of` and `store_collected_counts` are `EXECUTE` for `service_role` only.
-- `cart_handoffs` is `select`, `insert`, `update` and `delete` for `service_role` only; `claim_cart_handoff`, `link_whatsapp_from_order`, `purge_cart_handoffs`, `apply_chat_turn`, `record_whatsapp_event`, `store_whatsapp_media` and `list_store_chats` are `EXECUTE` for `service_role` only.
+- `cart_handoffs` and `whatsapp_routes` are `select`, `insert`, `update` and `delete` for `service_role` only; `claim_cart_handoff`, `link_whatsapp_from_order`, `purge_cart_handoffs`, `apply_chat_turn`, `record_whatsapp_event`, `store_whatsapp_media` and `list_store_chats` are `EXECUTE` for `service_role` only.
 
 What this means for callers is in [PERMISSIONS.md](PERMISSIONS.md#database).

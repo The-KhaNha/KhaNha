@@ -12,7 +12,10 @@ import {
   type BotState,
   type BotTurn,
   type CartLine,
+  cafePicker,
+  type PickerCafe,
 } from '../domain/whatsappBot';
+import { answeringNumber } from '../domain/whatsappNumber';
 import { whatsAppSender } from '../integrations/whatsapp';
 import {
   INBOUND_TEXT_MAX,
@@ -92,15 +95,38 @@ const wroteAt = (row: InboundRow) => row.sent_at ?? row.received_at;
 
 const origin = () => env.CLIENT_ORIGIN[0];
 
-/** The store when its chat is on: ACTIVE, its number LIVE, and `whatsapp_chat` on for it. */
+/** The platform's shared KhaNha number, as the deployment names it (P16). */
+export const platformNumber = () => ({
+  id: env.WHATSAPP_PLATFORM_PHONE_NUMBER_ID,
+  number: env.WHATSAPP_PLATFORM_NUMBER,
+});
+
+/**
+ * The cafés on the shared number now (P16 PR 02): ACTIVE, put there by an admin, with no LIVE number of their own (which
+ * wins, D2), and their chat on. By name.
+ */
+export async function sharedCafes(): Promise<PickerCafe[]> {
+  const { data } = await supabaseAdmin
+    .from('stores')
+    .select('id, name, area, whatsapp_status')
+    .eq('whatsapp_shared', true)
+    .eq('status', 'ACTIVE')
+    .eq('is_template', false)
+    .order('name')
+    .throwOnError();
+  const open = data.filter((s) => s.whatsapp_status !== 'LIVE');
+  const on = await Promise.all(open.map((s) => isEnabled('whatsapp_chat', { storeId: s.id })));
+  return open.filter((_, i) => on[i]).map(({ id, name, area }) => ({ id, name, area }));
+}
+
+/** The store when its chat is on: ACTIVE, answering on a number (its own LIVE one, or the shared one), `whatsapp_chat` on. */
 async function chatStore(storeId: string): Promise<StoreWithBrand | null> {
   // A store that is not there has no chat; a failed read is the caller's error, never an inbox that is off.
   const store = await getStoreById(storeId).catch((err: unknown) => {
     if (err instanceof AppError && err.status === 404) return null;
     throw err;
   });
-  if (!store || store.status !== 'ACTIVE' || store.whatsapp_status !== 'LIVE') return null;
-  if (!store.whatsapp_phone_number_id) return null;
+  if (!store || store.status !== 'ACTIVE' || !answeringNumber(store, platformNumber())) return null;
   return (await isEnabled('whatsapp_chat', { storeId })) ? store : null;
 }
 
@@ -158,6 +184,8 @@ export async function chatTurn(
   row: InboundRow,
   requestId: string | null,
   log: Logger,
+  /** The café was just chosen on the shared number (P16 PR 02): the bot answers with its greeting. */
+  { greet = false }: { greet?: boolean } = {},
 ): Promise<string> {
   const sender = whatsAppSender();
   const store = row.store_id ? await chatStore(row.store_id) : null;
@@ -185,10 +213,12 @@ export async function chatTurn(
   let chatRow: ChatRow = saved;
   let facts = store;
   // A photo's caption is no command: only what was typed or tapped reaches the bot.
-  const inbound = {
-    text: row.type === 'text' || row.type === 'interactive' ? row.body : null,
-    tapped: row.type === 'interactive',
-  };
+  const inbound = greet
+    ? { text: 'hi', tapped: false }
+    : {
+        text: row.type === 'text' || row.type === 'interactive' ? row.body : null,
+        tapped: row.type === 'interactive',
+      };
   const keys = [row.wa_id, ...(row.sender_phone ? [row.sender_phone] : [])];
   const reported = new Map<string, string | null>();
   // The worker runs several jobs at once, and the inbox writes too: a turn commits only over the version it read
@@ -218,6 +248,16 @@ export async function chatTurn(
       .throwOnError();
     if (result === 'DONE') return 'repeat';
     if (result === 'APPLIED') {
+      if (turn.effects.some((e) => e.type === 'switch')) {
+        // "Switch café": this café is forgotten for the customer, and the picker asks again (D3, D5).
+        await supabaseAdmin
+          .from('whatsapp_routes')
+          .delete()
+          .eq('phone_number_id', row.phone_number_id)
+          .eq('wa_id', row.wa_id)
+          .throwOnError();
+        replies.push(...cafePicker(await sharedCafes(), 0));
+      }
       await sendAll(sender, row.phone_number_id, row.wa_id, replies, log, row.id);
       return turn.chat.mode === 'STAFF' ? 'inbox' : 'bot';
     }
@@ -233,20 +273,19 @@ export async function chatTurn(
     chatRow = fresh;
   }
 }
-
-/** The store's WhatsApp number as the database holds it now: a cached store may predate an admin's change. */
+/** The number the café answers on now (read, not cached): its own LIVE one, or the shared one. */
 async function currentNumber(storeId: string) {
   const { data } = await supabaseAdmin
     .from('stores')
-    .select('whatsapp_phone_number_id')
+    .select('whatsapp_phone_number_id, whatsapp_number, whatsapp_status, whatsapp_shared')
     .eq('id', storeId)
     .single()
     .throwOnError();
-  return data.whatsapp_phone_number_id;
+  return answeringNumber(data, platformNumber())?.id ?? null;
 }
 
 /** Marks a message the bot will not answer (the chat is off for its store) as handled. */
-async function markHandled(eventRowId: string) {
+export async function markHandled(eventRowId: string) {
   await supabaseAdmin
     .from('whatsapp_events')
     .update({ handled_at: new Date().toISOString() })
@@ -299,6 +338,7 @@ async function answer(
       supportNumber: store.support_whatsapp_number,
       inbox: store.whatsapp_inbox_enabled,
       ordering,
+      shared: answeringNumber(store, platformNumber())?.shared ?? false,
     },
     linked: customer !== null,
   };
@@ -688,17 +728,17 @@ export async function openChat(
 ) {
   const sender = whatsAppSender();
   const store = await liveInbox(storeId);
-  if (
-    !sender ||
-    !store.chatOn ||
-    store.whatsapp_status !== 'LIVE' ||
-    !store.whatsapp_phone_number_id
-  )
-    throw whatsappNotAvailable();
+  const answering = answeringNumber(store, platformNumber());
+  if (!sender || !store.chatOn || !answering) throw whatsappNotAvailable();
   if (chat.mode !== 'STAFF' || !store.whatsapp_inbox_enabled) throw chatNotInInbox();
   if (!sameHandover(chat, handedOverAt)) throw chatHandedOverAgain();
   if (new Date(windowClosesAt(chat)).getTime() <= now) throw chatWindowClosed();
-  return { sender, from: store.whatsapp_phone_number_id };
+  // On the shared number every café writes from one name: its replies say whose they are (D6).
+  return {
+    sender,
+    from: answering.id,
+    prefix: answering.shared ? `*${store.name}:* ` : '',
+  };
 }
 
 /** The store's chat, or 404 (another store's, or none). */
@@ -745,7 +785,7 @@ export async function replyToChat(
     if (earlier.pending) throw replyUnconfirmed();
     return toMessageDto(earlier);
   }
-  const { sender, from } = await openChat(storeId, chat, handedOverAt, now);
+  const { sender, from, prefix } = await openChat(storeId, chat, handedOverAt, now);
   // A photo (P16 PR 07): the member's own upload for this store, processed, as the JPEG WhatsApp takes. Made before
   // the reply is reserved, so a photo that is not ready reserves nothing.
   let photo: Buffer | null = null;
@@ -816,8 +856,14 @@ export async function replyToChat(
       throw err;
     });
   try {
-    if (mediaId) await sender.sendImage(from, chat.wa_id, mediaId, body || undefined);
-    else await sender.sendText(from, chat.wa_id, body);
+    if (mediaId)
+      await sender.sendImage(
+        from,
+        chat.wa_id,
+        mediaId,
+        body ? prefix + body : prefix.trim() || undefined,
+      );
+    else await sender.sendText(from, chat.wa_id, prefix + body);
   } catch (err) {
     // A timeout or a lost answer may have reached the customer: the reply stays pending (shown "not confirmed") and
     // its key is never sent again. Only Meta's definite refusal frees the draft for another send.
@@ -849,7 +895,9 @@ async function liveInbox(storeId: string) {
   const [{ data: store }, chatOn] = await Promise.all([
     supabaseAdmin
       .from('stores')
-      .select('whatsapp_phone_number_id, whatsapp_status, whatsapp_inbox_enabled')
+      .select(
+        'name, whatsapp_phone_number_id, whatsapp_number, whatsapp_status, whatsapp_shared, whatsapp_inbox_enabled',
+      )
       .eq('id', storeId)
       .single()
       .throwOnError(),

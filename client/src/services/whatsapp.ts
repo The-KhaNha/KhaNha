@@ -55,7 +55,7 @@ export async function fetchStoreWhatsApp(): Promise<StoreWhatsApp[]> {
 /** Admin: records the number Meta approved for a store, and its state. */
 export async function setStoreWhatsApp(
   storeId: string,
-  body: Pick<StoreWhatsApp, 'phoneNumberId' | 'number' | 'status'>,
+  body: Pick<StoreWhatsApp, 'phoneNumberId' | 'number' | 'status' | 'shared'>,
 ): Promise<StoreWhatsApp> {
   const { store } = await request<{ store: StoreWhatsApp }>(
     `/admin/stores/${encodeURIComponent(storeId)}/whatsapp`,

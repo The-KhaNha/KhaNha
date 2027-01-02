@@ -3097,6 +3097,7 @@ export type Database = {
           whatsapp_inbox_enabled: boolean;
           whatsapp_number: string | null;
           whatsapp_phone_number_id: string | null;
+          whatsapp_shared: boolean;
           whatsapp_status: string;
         };
         ComputedFields: never;
@@ -3153,6 +3154,7 @@ export type Database = {
           whatsapp_inbox_enabled?: boolean;
           whatsapp_number?: string | null;
           whatsapp_phone_number_id?: string | null;
+          whatsapp_shared?: boolean;
           whatsapp_status?: string;
         };
         Update: {
@@ -3208,6 +3210,7 @@ export type Database = {
           whatsapp_inbox_enabled?: boolean;
           whatsapp_number?: string | null;
           whatsapp_phone_number_id?: string | null;
+          whatsapp_shared?: boolean;
           whatsapp_status?: string;
         };
         Relationships: [
@@ -3461,6 +3464,36 @@ export type Database = {
           },
           {
             foreignKeyName: 'whatsapp_messages_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      whatsapp_routes: {
+        Row: {
+          phone_number_id: string;
+          store_id: string;
+          updated_at: string;
+          wa_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          phone_number_id: string;
+          store_id: string;
+          updated_at?: string;
+          wa_id: string;
+        };
+        Update: {
+          phone_number_id?: string;
+          store_id?: string;
+          updated_at?: string;
+          wa_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'whatsapp_routes_store_id_fkey';
             columns: ['store_id'];
             isOneToOne: false;
             referencedRelation: 'stores';
@@ -4362,6 +4395,7 @@ export type Database = {
           p_sender_name?: string;
           p_sender_phone: string;
           p_sent_at?: string;
+          p_shared_number_id?: string;
           p_title?: string;
           p_type: string;
           p_wa_id: string;
