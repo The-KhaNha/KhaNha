@@ -197,6 +197,8 @@ describe('GET /api/stores/:storeId/orders', () => {
       id: store.x,
       name: 'Store orders test',
       slug: `store-orders-x-${tag}`,
+      // The store's zone, for the order's pickup and cancel times on the client (TODO 36).
+      timezone: 'Asia/Kolkata',
     });
   });
 });
