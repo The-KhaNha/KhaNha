@@ -2,6 +2,10 @@
 
 All notable changes to the API server (`server/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.15.0 — 2027-01-02
+
+- The chat page shows photos and stickers customers send on WhatsApp, kept privately for that café's staff, and staff can send a photo with a caption. Cafés without a number of their own can be on KhaNha's shared WhatsApp number: customers pick the café there or arrive by its link, can switch café, and get order updates from it
+
 ## 0.14.0 — 2027-01-01
 
 - My restaurants and the data for restaurant discovery: cuisine tags, a café's location and a popularity rank on the store list, favourite stores for each account, and their site settings (P12)
