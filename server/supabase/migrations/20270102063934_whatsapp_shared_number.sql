@@ -5,6 +5,14 @@
 -- An admin puts a café on the shared number; its own LIVE number still wins when it has one.
 alter table public.stores add column whatsapp_shared boolean not null default false;
 
+-- The switch is an admin's change to how a café is reached, audited with its number (20261221140000_whatsapp_numbers.sql).
+drop trigger stores_whatsapp_audit on public.stores;
+create trigger stores_whatsapp_audit
+  after update of whatsapp_phone_number_id, whatsapp_number, whatsapp_status, whatsapp_shared on public.stores
+  for each row execute function public.audit_row_change(
+    'store_whatsapp.changed', 'whatsapp_phone_number_id', 'whatsapp_number', 'whatsapp_status', 'whatsapp_shared'
+  );
+
 -- Which café a customer on the shared number is talking to (D4): written by the turn that chose it, read by
 -- record_whatsapp_event. Not on whatsapp_chats, which needs the café before the row exists. Service role only.
 create table public.whatsapp_routes (

@@ -81,8 +81,6 @@ import { pauseStoreSchema } from '../schemas/storePause.schema';
 
 /** The local-mode upload route (its path is matched in app.ts to lift the JSON body limit). */
 export const MEDIA_FILE_ROUTE = '/:storeId/media/uploads/:uploadId/file';
-/** A chat photo's local-mode upload route (P16 PR 07), matched in app.ts the same way. */
-export const CHAT_PHOTO_FILE_ROUTE = '/:storeId/chats/:chatId/photo-uploads/:uploadId/file';
 
 export const storesRouter = Router();
 
@@ -270,8 +268,9 @@ storesRouter.post(
   validate(createUploadSchema),
   chat.createChatPhoto,
 );
+// A chat photo's local-mode upload route (P16 PR 07): app.ts's MEDIA_FILE_PATH lifts the JSON limit for it too.
 storesRouter.put(
-  CHAT_PHOTO_FILE_ROUTE,
+  '/:storeId/chats/:chatId/photo-uploads/:uploadId/file',
   requireAuth,
   requireStore('chat.reply'),
   writeLimiter,
