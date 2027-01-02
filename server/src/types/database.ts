@@ -4259,6 +4259,16 @@ export type Database = {
         };
         Returns: boolean;
       };
+      place_counter_order: {
+        Args: {
+          p_acceptance_enabled: boolean;
+          p_actor?: Json;
+          p_order_id: string;
+          p_promised_minutes?: number;
+          p_request_id?: string;
+        };
+        Returns: Database['public']['Enums']['order_status'];
+      };
       post_journal: {
         Args: {
           p_external_ref?: string;

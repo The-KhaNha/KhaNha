@@ -8,6 +8,7 @@ import {
   type PaymentGateway,
 } from '../integrations/payments/port';
 import type { RequestContext } from '../types/auth';
+import { env } from '../utils/env';
 import { InvariantError, RetryableError } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
@@ -36,6 +37,40 @@ export function gatewayOf(provider: string): PaymentGateway {
   if (!isPaymentProvider(provider))
     throw new InvariantError(`payment provider ${provider} has no adapter`);
   return gatewayFor(provider);
+}
+
+/**
+ * Payments off (flag `pay_at_counter`, docs/PAYMENTS.md "Paying at the counter"): the store's orders skip online payment
+ * and are paid at the counter. Never on production, whatever the flag says: real money never skips its payment there.
+ */
+export async function paysAtCounter(storeId: string): Promise<boolean> {
+  return env.APP_ENV !== 'production' && (await isEnabled('pay_at_counter', { storeId }));
+}
+
+/**
+ * Places a checkout that waits for payment with none, to be paid at the counter (place_counter_order): as confirm_payment
+ * places a paid order, with the same acceptance and promise, and no payment or journal entry.
+ */
+export async function placeCounterOrder(
+  orderId: string,
+  storeId: string,
+  ctx: PaymentContext,
+): Promise<void> {
+  try {
+    await supabaseAdmin
+      .rpc('place_counter_order', {
+        p_order_id: orderId,
+        p_acceptance_enabled: await isEnabled('acceptance_flow', { storeId }),
+        p_promised_minutes: await paidOrderEtaMinutes(orderId, storeId),
+        p_actor: ctx.actor,
+        p_request_id: ctx.requestId ?? undefined,
+      })
+      .throwOnError();
+  } finally {
+    // The placed order joins the queue the wait counts, as a paid one does.
+    invalidateStoreEta(storeId);
+    invalidateStoreDisplay(storeId);
+  }
 }
 
 /**

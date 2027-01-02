@@ -831,6 +831,25 @@ describe('CheckoutPage once the checkout starts', () => {
     expect(leavePage).not.toHaveBeenCalled();
   });
 
+  it('with payments off, says Place order and that payment is at the counter, then goes to the placed order', async () => {
+    quoteCheckout.mockResolvedValue({ ...QUOTE, payAtCounter: true });
+    createCheckout.mockResolvedValueOnce({ order: { id: 'o1', orderNumber: 1001 }, payment: null });
+    render(
+      <MemoryRouter initialEntries={['/checkout']}>
+        <Routes>
+          <Route path="/checkout" element={<CheckoutPage />} />
+          <Route path="/orders/:id" element={<p>Order page</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText(/Ready in ~/);
+    expect(screen.queryByRole('button', { name: /^Pay/ })).toBeNull();
+    expect(screen.getByText('You pay at the counter when you collect.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Place order · ₹/ }));
+    expect(await screen.findByText('Order page')).toBeInTheDocument();
+    expect(leavePage).not.toHaveBeenCalled();
+  });
+
   it('shows the new policy when the café changed it, and the next Pay agrees to that one with a new key', async () => {
     createCheckout
       .mockRejectedValueOnce(

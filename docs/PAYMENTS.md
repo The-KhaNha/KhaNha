@@ -469,6 +469,29 @@ back is confirmed by the provider's webhook ([Webhooks](#webhooks)).
 **Abandon.** `POST /api/orders/:id/abandon` ([API.md](API.md#post-ordersidabandon)) lets the customer end an unpaid
 checkout; it keeps the key.
 
+## Paying at the counter
+
+Payments off, for staging and local (the user, 2 January 2027: "how it was before Razorpay"): the `pay_at_counter`
+flag (site-wide or `storeIds`, not `client_visible`, off) makes a store's orders skip online payment. The customer
+pays at the counter when they collect, as every order did before P5. `paysAtCounter(storeId)` in
+`server/src/services/payment.service.ts` reads it, and reads `false` on production whatever the flag says: real money
+never skips its payment.
+
+- **Checkout.** `POST /checkout` skips the provider check (and `real_payments`): `create_checkout` holds the order as
+  always, then `place_counter_order` ([SCHEMA.md](SCHEMA.md#place_counter_order)) places it at once and the answer's
+  `payment` is null, so the client goes straight to the order. A replay of one whose placing failed places it then,
+  while its hold lasts. `POST /checkout/quote` says `payAtCounter: true`, and the checkout button reads "Place order"
+  with "You pay at the counter when you collect."
+- **What it places.** As `confirm_payment` places a paid order (the same acceptance, promise, commission, pickup token
+  and `order.placed`, whose payload carries `payAtCounter: true`), with no `payments` row and no journal entry;
+  `payment_status` stays `PENDING`. An order a provider already took, or whose pre-order run was skipped meanwhile, is
+  refused (`INVALID_STATUS_TRANSITION`) and its hold runs out as usual.
+- **Afterwards.** Such an order has no paid payment, which every money path already handles: `cancel_order` and
+  `reject_order` refund nothing (the stock goes back), and `post_order_settled` stamps it settled with no entry. The
+  board and the order page show "To collect" / "To pay at pickup" (`paysAtCounter` on the client).
+- **Turning it on.** On staging, an admin switches `pay_at_counter` on at `/admin` (site-wide, or for chosen stores).
+  Orders checked out through a provider before the switch keep their provider.
+
 ## Confirming a payment
 
 `confirm_payment` ([SCHEMA.md](SCHEMA.md#confirm_payment), P5.3, P5 PR 08) is the one function that turns a paid checkout
