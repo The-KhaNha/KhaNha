@@ -78,6 +78,13 @@ export const fetchChatThread = (storeId: string, chatId: string, before?: string
     chats(storeId, `/${encodeURIComponent(chatId)}/messages${olderThan(before)}`),
   );
 
+/** A customer's photo or sticker in a chat, as bytes fetched with the session's token (P16 PR 06). */
+export const fetchChatMedia = (storeId: string, chatId: string, messageId: string): Promise<Blob> =>
+  request<Blob>(
+    chats(storeId, `/${encodeURIComponent(chatId)}/media/${encodeURIComponent(messageId)}`),
+    { asBlob: true },
+  );
+
 /** A staff reply, sent from the café's number. */
 export async function sendChatReply(
   storeId: string,

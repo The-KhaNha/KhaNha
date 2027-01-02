@@ -3296,6 +3296,8 @@ export type Database = {
           body: string | null;
           handled_at: string | null;
           id: string;
+          media_id: string | null;
+          media_mime: string | null;
           message_id: string;
           phone_number_id: string;
           received_at: string;
@@ -3312,6 +3314,8 @@ export type Database = {
           body?: string | null;
           handled_at?: string | null;
           id?: string;
+          media_id?: string | null;
+          media_mime?: string | null;
           message_id: string;
           phone_number_id: string;
           received_at?: string;
@@ -3327,6 +3331,8 @@ export type Database = {
           body?: string | null;
           handled_at?: string | null;
           id?: string;
+          media_id?: string | null;
+          media_mime?: string | null;
           message_id?: string;
           phone_number_id?: string;
           received_at?: string;
@@ -3391,6 +3397,9 @@ export type Database = {
           from_bot: boolean;
           id: string;
           kind: string;
+          media_id: string | null;
+          media_status: string | null;
+          media_upload_id: string | null;
           pending: boolean;
           sent_by: string | null;
           store_id: string;
@@ -3405,6 +3414,9 @@ export type Database = {
           from_bot?: boolean;
           id?: string;
           kind?: string;
+          media_id?: string | null;
+          media_status?: string | null;
+          media_upload_id?: string | null;
           pending?: boolean;
           sent_by?: string | null;
           store_id: string;
@@ -3418,6 +3430,9 @@ export type Database = {
           from_bot?: boolean;
           id?: string;
           kind?: string;
+          media_id?: string | null;
+          media_status?: string | null;
+          media_upload_id?: string | null;
           pending?: boolean;
           sent_by?: string | null;
           store_id?: string;
@@ -3428,6 +3443,13 @@ export type Database = {
             columns: ['chat_id'];
             isOneToOne: false;
             referencedRelation: 'whatsapp_chats';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'whatsapp_messages_media_upload_id_fkey';
+            columns: ['media_upload_id'];
+            isOneToOne: false;
+            referencedRelation: 'media_uploads';
             referencedColumns: ['id'];
           },
           {
@@ -4332,6 +4354,8 @@ export type Database = {
       record_whatsapp_event: {
         Args: {
           p_body: string;
+          p_media_id?: string;
+          p_media_mime?: string;
           p_message_id: string;
           p_phone_number_id: string;
           p_request_id?: string;
@@ -4572,6 +4596,18 @@ export type Database = {
         }[];
       };
       store_publish_missing: { Args: { p_store_id: string }; Returns: string[] };
+      store_whatsapp_media: {
+        Args: {
+          p_actor?: Json;
+          p_byte_size: number;
+          p_content_type: string;
+          p_message_id: string;
+          p_original_key: string;
+          p_request_id?: string;
+          p_upload_id: string;
+        };
+        Returns: boolean;
+      };
       submit_review: {
         Args: {
           p_actor?: Json;

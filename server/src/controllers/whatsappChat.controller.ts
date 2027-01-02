@@ -7,6 +7,7 @@ import type {
   ChatThreadQuery,
 } from '../schemas/whatsapp.schema';
 import * as chatService from '../services/whatsappChat.service';
+import { chatMedia } from '../services/whatsappMedia.service';
 import type { BodyHandler, QueryHandler } from '../types/http';
 
 // A customer's own words: never cached by the browser, never logged (only ids and counts are).
@@ -26,6 +27,15 @@ export const chatThread: RequestHandler<ChatParams, unknown, unknown, ChatThread
     res,
     await chatService.chatThread(currentStore(req).id, req.params.chatId, req.query.before),
   );
+
+/** GET /api/stores/:storeId/chats/:chatId/media/:messageId: a customer's photo, the bytes, never a URL (P16 PR 06). */
+export const getChatMedia: RequestHandler<ChatParams & { messageId: string }> = async (
+  req,
+  res,
+) => {
+  const bytes = await chatMedia(currentStore(req).id, req.params.chatId, req.params.messageId);
+  res.set('Cache-Control', 'private, no-store').type('image/webp').send(bytes);
+};
 
 /** POST /api/stores/:storeId/chats/:chatId/messages: sent from the café's number. */
 export const replyToChat: BodyHandler<ChatReplyInput, ChatParams> = async (req, res) => {

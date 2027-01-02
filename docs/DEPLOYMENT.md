@@ -968,7 +968,7 @@ P3 PR 10 serves the variants. The API's role needs `s3:GetObject`, `s3:PutObject
 form), `s3:DeleteObject` and `s3:ListBucket`: without `ListBucket` a missing key answers 403, which the API reports
 as 503 rather than "not uploaded yet".
 
-**Private photos** (a complaint's, P7-B PR 07b) share the bucket under `private/`. CloudFront's bucket policy reads `stores/*` only,
+**Private photos** (a complaint's, P7-B PR 07b; a customer's chat photos, P16 PR 06) share the bucket under `private/`. CloudFront's bucket policy reads `stores/*` only,
 its function answers 404 for `/media/private/`, and nginx and the API's local route mount `/media/stores/` only; the API reads the
 bytes with its own role and hands them out after its own check. **Order:** the infrastructure comes first, or a private photo could be fetched by someone who knows its key (two random
 ids). On production, run `infra.yml` before the release that carries PR 07b. On staging both run on the merge (the infra apply once you approve it in `staging-infra`), and

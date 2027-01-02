@@ -23,6 +23,7 @@ import type {
   WhatsAppChatDto,
   WhatsAppChatMessageDto,
   WhatsAppChatPreviewDto,
+  WhatsAppMediaStatus,
   WhatsAppMessageKind,
 } from '../types/api';
 import type { AuthUser, RequestContext } from '../types/auth';
@@ -79,6 +80,9 @@ export interface InboundRow {
   sent_at: string | null;
   /** A tapped choice's label (Meta's `title`); null for anything else, or a tap recorded before it was kept. */
   title: string | null;
+  /** A photo's or sticker's Meta media id (PR 06); its caption is `body`. Null for anything else. */
+  media_id: string | null;
+  media_mime: string | null;
 }
 
 /** When the customer wrote: Meta's time, so a delivery Meta made late does not open the café's window. */
@@ -178,7 +182,11 @@ export async function chatTurn(
     .throwOnError();
   let chatRow: ChatRow = saved;
   let facts = store;
-  const inbound = { text: row.body, tapped: row.type === 'interactive' };
+  // A photo's caption is no command: only what was typed or tapped reaches the bot.
+  const inbound = {
+    text: row.type === 'text' || row.type === 'interactive' ? row.body : null,
+    tapped: row.type === 'interactive',
+  };
   const keys = [row.wa_id, ...(row.sender_phone ? [row.sender_phone] : [])];
   const reported = new Map<string, string | null>();
   // The worker runs several jobs at once, and the inbox writes too: a turn commits only over the version it read
@@ -332,8 +340,10 @@ function changes(chatRow: ChatRow, turn: BotTurn): Partial<ChatRow> {
 interface TranscriptLine {
   direction: 'IN' | 'OUT';
   body: string;
-  kind: 'text' | 'tap' | 'other';
+  kind: 'text' | 'tap' | 'other' | 'image' | 'sticker';
   fromBot: boolean;
+  /** Meta's id of a photo or sticker: the row starts PENDING and apply_chat_turn queues its download. */
+  mediaId?: string;
 }
 
 /** The text a bot reply shows: its own, an interactive message's body, a contact card's name. */
@@ -360,10 +370,20 @@ function transcript(row: InboundRow, inbox: string[], replies: BotReply[]): Tran
         kind: 'tap',
         fromBot: false,
       });
+    else if (row.media_id && (row.type === 'image' || row.type === 'sticker'))
+      // The picture itself is fetched by the media worker (whatsapp.media); the caption, if any, is the body.
+      lines.push({
+        direction: 'IN',
+        // A body is never empty (1–4096): without a caption it is the kind, as an `other` row's is.
+        body: row.body ?? row.type,
+        kind: row.type,
+        fromBot: false,
+        mediaId: row.media_id,
+      });
     else
       lines.push({
         direction: 'IN',
-        // The WhatsApp type (`image`, `audio`, …): the client names it in the staff's language (photos: PR 06).
+        // The WhatsApp type (`audio`, `video`, …): the client names it in the staff's language.
         body: row.type,
         kind: 'other',
         fromBot: false,
@@ -601,7 +621,28 @@ async function storeChat(storeId: string, chatId: string): Promise<ChatRow> {
   return data;
 }
 
-const toMessageDto = (row: Tables<'whatsapp_messages'>): WhatsAppChatMessageDto => ({
+type MessageRow = Tables<'whatsapp_messages'> & {
+  upload?: { status: Tables<'media_uploads'>['status'] } | null;
+};
+
+/**
+ * Past this, a photo still on its way is not coming: both jobs' retries (q_whatsapp, q_media) end well inside it, and
+ * one dead-lettered leaves nothing to finish it. Platform constant.
+ */
+const MEDIA_WAIT_MS = 60 * 60 * 1000;
+
+/** A photo's state for the thread: fetching, then its upload's; gone (purged, swept), refused or stuck reads FAILED. */
+export function mediaStatus(row: MessageRow, now = Date.now()): WhatsAppMediaStatus | null {
+  if (row.kind !== 'image' && row.kind !== 'sticker') return null;
+  const waiting = now - new Date(row.created_at).getTime() < MEDIA_WAIT_MS;
+  if (row.media_status === 'PENDING') return waiting ? 'PENDING' : 'FAILED';
+  if (row.media_status !== 'STORED' || !row.upload || row.upload.status === 'FAILED')
+    return 'FAILED';
+  if (row.upload.status === 'PROCESSED') return 'READY';
+  return waiting ? 'PENDING' : 'FAILED';
+}
+
+const toMessageDto = (row: MessageRow): WhatsAppChatMessageDto => ({
   id: row.id,
   direction: row.direction as WhatsAppChatMessageDto['direction'],
   body: row.body,
@@ -609,6 +650,7 @@ const toMessageDto = (row: Tables<'whatsapp_messages'>): WhatsAppChatMessageDto 
   pending: row.pending,
   fromBot: row.from_bot,
   kind: row.kind as WhatsAppMessageKind,
+  mediaStatus: mediaStatus(row),
 });
 
 /**
@@ -617,13 +659,11 @@ const toMessageDto = (row: Tables<'whatsapp_messages'>): WhatsAppChatMessageDto 
  */
 export async function chatThread(storeId: string, chatId: string, before?: string) {
   const chat = await storeChat(storeId, chatId);
-  const inbox = await liveInbox(storeId);
-  // A switched-off inbox (or chat) is read by no one, even by a member who kept the chat's link.
-  if (!inbox.chatOn || !inbox.whatsapp_inbox_enabled) throw chatNotInInbox();
+  await assertChatsReadable(storeId);
   const [{ data }, tokens] = await Promise.all([
     supabaseAdmin
       .from('whatsapp_messages')
-      .select()
+      .select('*, upload:media_uploads (status)')
       .eq('chat_id', chat.id)
       .lt('created_at', before ?? 'infinity')
       .order('created_at', { ascending: false })
@@ -730,6 +770,12 @@ export async function replyToChat(
 }
 
 /** The store's inbox as it is now (not the cached store): a send or a read obeys the café's switch at once. */
+/** A switched-off inbox (or chat) is read by no one, even by a member who kept a chat's link: 409 CHAT_NOT_IN_INBOX. */
+export async function assertChatsReadable(storeId: string) {
+  const inbox = await liveInbox(storeId);
+  if (!inbox.chatOn || !inbox.whatsapp_inbox_enabled) throw chatNotInInbox();
+}
+
 async function liveInbox(storeId: string) {
   const [{ data: store }, chatOn] = await Promise.all([
     supabaseAdmin

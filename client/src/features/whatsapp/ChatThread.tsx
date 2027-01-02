@@ -178,7 +178,7 @@ export function ChatThread({
           {(!before || formatDayLabel(before.createdAt, now, t) !== day) && (
             <p className="text-center text-caption font-semibold text-muted">{day}</p>
           )}
-          <ChatBubble message={m} />
+          <ChatBubble message={m} storeId={storeId} chatId={chatId} />
         </Fragment>
       ),
     };

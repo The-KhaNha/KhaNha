@@ -14,7 +14,15 @@ export interface FakeWhatsAppSender extends WhatsAppSender {
   }[];
   /** How it answers: a message id unless a test says otherwise (an error to throw). */
   answer: () => Error | null;
+  /** Every media id it was asked to download, in order. */
+  downloads: string[];
 }
+
+/** What every download answers: a 1×1 PNG (a real picture, so the media worker's re-encode runs on it). */
+export const FAKE_MEDIA_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
 
 const SENT_KEPT = 1000;
 
@@ -23,6 +31,13 @@ export function fakeWhatsAppSender(): FakeWhatsAppSender {
   const fake: FakeWhatsAppSender = {
     sent: [],
     answer: () => null,
+    downloads: [],
+    downloadMedia: (mediaId) => {
+      const failure = fake.answer();
+      if (failure) return Promise.reject(failure);
+      if (fake.downloads.push(mediaId) > SENT_KEPT) fake.downloads.shift();
+      return Promise.resolve({ bytes: FAKE_MEDIA_PNG, mime: 'image/png' });
+    },
     sendText: (from, to, text) => record({ from, to, kind: 'text', text }),
     sendInteractive: (from, to, interactive) =>
       record({ from, to, kind: 'interactive', interactive }),

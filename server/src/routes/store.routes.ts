@@ -253,6 +253,12 @@ storesRouter.get(
   validate(chatThreadQuerySchema, 'query'),
   chat.chatThread,
 );
+storesRouter.get(
+  '/:storeId/chats/:chatId/media/:messageId',
+  requireAuth,
+  requireStore('chat.reply'),
+  chat.getChatMedia,
+);
 storesRouter.post(
   '/:storeId/chats/:chatId/messages',
   requireAuth,

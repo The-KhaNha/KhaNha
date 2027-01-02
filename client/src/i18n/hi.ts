@@ -604,6 +604,8 @@ const hi: Record<string, string> = {
   'Loading the photo': 'फ़ोटो लोड हो रही है',
   'Photo of the problem': 'समस्या की फ़ोटो',
   'Photo sent.': 'फ़ोटो भेज दी गई।',
+  '{kind}: not shown here': '{kind}: यहाँ नहीं दिखाया गया',
+  'Open the photo': 'फ़ोटो खोलें',
   'Add a photo': 'फ़ोटो जोड़ें',
   'Choose another photo': 'दूसरी फ़ोटो चुनें',
   'Past {limit} hours: an admin takes it over.': '{limit} घंटे बीत गए: अब एडमिन इसे संभालेगा।',

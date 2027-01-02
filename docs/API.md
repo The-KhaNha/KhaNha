@@ -2257,7 +2257,9 @@ Code: `webhooks.routes.ts` (raw body, at most 20 KB) → `authHook.controller.au
 
 **The fake (`POST /api/fake-whatsapp/inbound`, not in production).** Exists only while `WHATSAPP_PROVIDER=fake`
 (production refuses `fake`, so it never exists there), mounted before the client version gate. Body:
-`{ phoneNumberId, from, fromUserId?, name?, text?, replyId?, messageId? }` (one of `text` or `replyId`, a tap on one of the bot's buttons or rows). It builds the body Meta would send, signs it with
+`{ phoneNumberId, from, fromUserId?, name?, text?, replyId?, media?, messageId?, sentSecondsAgo? }`: one of `text` or `replyId` (a
+tap on one of the bot's buttons or rows), or `media` (`image` or `sticker`, with an optional `text` as its caption and
+no `replyId`; the fake provider serves a 1×1 PNG as its picture). It builds the body Meta would send, signs it with
 `WHATSAPP_APP_SECRET` and hands it to the same code as the real webhook; answers
 `{ delivered, received, stored, repeats, unknownNumber, limited }` (`delivered: false` when no secret is set).
 
@@ -2303,7 +2305,8 @@ named by `customerName` (WhatsApp's profile name) and the order's pickup token.
   pass it as `before` for the next one. A malformed `before`, or one whose time is not a real time, is 400
   `VALIDATION_ERROR`. The first page also carries the chats the staff have (`mode: STAFF`, up to 100: a chat goes back
   to the bot after 24 hours), so one waiting for an answer never falls past a page of newer bot chats; a later page may list one of them again, so keep one per `id`.
-  `lastMessage.body` is the start of the message (120 characters); a `kind: other` message's body is the WhatsApp type.
+  `lastMessage.body` is the start of the message (120 characters); a `kind: other` message's body is the WhatsApp type, and an `image` or `sticker` one's is its caption, or the kind
+  itself when it has none.
   `WhatsAppChatDto`: `{ id, customerName, orderId, orderToken, mode, lastInboundAt, handedOverAt, windowClosesAt,
 lastMessage }` (client: `WhatsAppChat`); `windowClosesAt` is 24 hours after `lastInboundAt`. `lastMessage` is the
   newest message, `{ body, at, direction, fromBot, kind }`, or null when none is kept (always null in the thread's
@@ -2312,11 +2315,19 @@ lastMessage }` (client: `WhatsAppChat`); `windowClosesAt` is 24 hours after `las
   `{ chat: WhatsAppChatDto, messages: WhatsAppChatMessageDto[] }`, for a chat of any mode: the newest 200, oldest
   first. `before` (an ISO 8601 time, the oldest message shown) gives the 200 older than it; anything else is 400
   `VALIDATION_ERROR`. `WhatsAppChatMessageDto`:
-  `{ id, direction: 'IN' | 'OUT', body, createdAt, pending, fromBot, kind: 'text' | 'tap' | 'other' }`. `tap` is the
-  label of a choice the customer tapped; `other` is a label for a kind not shown ("Photo", "Voice message"). `pending`
+  `{ id, direction: 'IN' | 'OUT', body, createdAt, pending, fromBot, kind: 'text' | 'tap' | 'other' | 'image' | 'sticker',
+mediaStatus }`. `tap` is the
+  label of a choice the customer tapped; `other` is a label for a kind not shown ("Voice message"). `image` and
+  `sticker` are a customer's picture, `body` the caption or the kind when there is none; their `mediaStatus` is
+  `PENDING` (being fetched or processed), `READY` (served by the media route below) or `FAILED` (it cannot be shown),
+  and null for every other kind. A caption is never read by the bot as a command. `pending`
   is a staff reply Meta never answered (its send still running, or timed out), which may not have reached the customer
   (the board shows it "Not confirmed"). 409 `CHAT_NOT_IN_INBOX` when the store's `whatsappInboxEnabled` or its
   `whatsapp_chat` flag is off: a switched-off inbox is read by no one.
+- `GET /stores/:storeId/chats/:chatId/media/:messageId`: 200, the photo or sticker's bytes (`image/webp`,
+  `Cache-Control: private, no-store`), never a URL. 404 for a message of another store or chat, or a picture that is not
+  `READY` (still fetching, failed, or removed). 409 `CHAT_NOT_IN_INBOX` while the inbox is off, as the thread.
+  [JOBS.md](JOBS.md#whatsapp) says how it is fetched.
 - `POST /stores/:storeId/chats/:chatId/messages` `{ body, clientKey?, handedOverAt? }` (`body` 1–4096 characters, not
   blank; `clientKey` a uuid, one per draft, kept until it is sent; `handedOverAt` the chat's `handedOverAt` as the
   member last read it, ISO 8601): 201 `{ message: WhatsAppChatMessageDto }`, sent as a text
@@ -2763,7 +2774,7 @@ startsAt, endsAt, createdAt }` (`endsAt` null: until it is taken down).
 | 409    | `PRICE_CHANGED`             | `POST /checkout`: an `expectedUnitPrice` is not the item's current price, or (from `create_checkout`) an item's price changed after the API charged for it. "The price of <name> just changed to ₹<price>. Please review your order.", no `details`; nothing is placed                                                                                                                                                             |
 | 409    | `WHATSAPP_NOT_AVAILABLE`    | `POST /me/whatsapp/link-code` and `POST /orders/:id/whatsapp-link` for a store with no `LIVE` number, or while `notifications_whatsapp` is off or `WHATSAPP_PROVIDER=none`: "This café is not on WhatsApp yet.", no `details`                                                                                                                                                                                                      |
 | 409    | `WHATSAPP_NUMBER_TAKEN`     | `PATCH /admin/stores/:storeId/whatsapp` with a phone number id another store holds; `details: { field: 'phoneNumberId' }`                                                                                                                                                                                                                                                                                                          |
-| 409    | `CHAT_NOT_IN_INBOX`         | `POST /stores/:storeId/chats/:chatId/messages` to a chat the bot has again (handed back, timed out, or the store's inbox switched off): "This chat went back to the bot.", no `details`; nothing is sent                                                                                                                                                                                                                           |
+| 409    | `CHAT_NOT_IN_INBOX`         | `GET /stores/:storeId/chats/:chatId/messages` and `…/media/:messageId` while the store's inbox or `whatsapp_chat` is off; `POST /stores/:storeId/chats/:chatId/messages` to a chat the bot has again (handed back, timed out, or the store's inbox switched off): "This chat went back to the bot.", no `details`; nothing is sent                                                                                                 |
 | 409    | `CHAT_HANDED_OVER_AGAIN`    | `POST /stores/:storeId/chats/:chatId/messages` or `…/release` with a `handedOverAt` older than the chat's: "The customer asked for the café again. Read their new messages first.", no `details`; nothing is sent or released                                                                                                                                                                                                      |
 | 409    | `REPLY_UNCONFIRMED`         | `POST /stores/:storeId/chats/:chatId/messages` with the `clientKey` of a reply still pending (its send running, or timed out with no answer from Meta): "This reply may not have reached the customer. Check the chat before you write it again.", no `details`; nothing is sent                                                                                                                                                   |
 | 409    | `CHAT_WINDOW_CLOSED`        | `POST /stores/:storeId/chats/:chatId/messages` 24 hours or more after the customer last wrote: "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.", no `details`; nothing is sent                                                                                                                                                                                                         |

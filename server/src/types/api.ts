@@ -75,7 +75,9 @@ export interface WhatsAppChatPreviewDto {
 }
 
 /** `tap`: a choice the customer tapped (its label); `other`: a kind shown as a label (a photo, a voice note). */
-export type WhatsAppMessageKind = 'text' | 'tap' | 'other';
+export type WhatsAppMessageKind = 'text' | 'tap' | 'other' | 'image' | 'sticker';
+/** A customer's photo or sticker (P16 PR 06): being fetched, ready at its media URL, or not shown (failed, purged). */
+export type WhatsAppMediaStatus = 'PENDING' | 'READY' | 'FAILED';
 
 /** One message of a chat in the inbox: the customer's (IN) or the café's (OUT). */
 export interface WhatsAppChatMessageDto {
@@ -88,6 +90,8 @@ export interface WhatsAppChatMessageDto {
   /** The bot's reply (OUT), kept since P16 so the café reads the whole chat. */
   fromBot: boolean;
   kind: WhatsAppMessageKind;
+  /** `image` and `sticker` only; null for every other kind. READY: GET /stores/:storeId/chats/:chatId/media/:id. */
+  mediaStatus: WhatsAppMediaStatus | null;
 }
 
 /** POST /api/me/whatsapp/link-code: the link that opens the café's chat with the code typed in. */

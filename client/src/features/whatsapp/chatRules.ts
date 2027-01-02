@@ -37,11 +37,23 @@ export function otherLabel(type: string, t: Translate): string {
   }
 }
 
+/** A photo's or sticker's caption: its body, unless that is only its kind (kept when there was none). */
+export const captionOf = (message: { kind: string; body: string }): string | null =>
+  message.body === message.kind ? null : message.body;
+
 /** The list's line under a name: the newest message, the bot's marked as such. */
 export function chatPreview(chat: WhatsAppChat, t: Translate): string {
   const last = chat.lastMessage;
   if (!last) return '';
-  const body = last.kind === 'other' ? otherLabel(last.body, t) : last.body;
+  const caption = captionOf(last);
+  const body =
+    last.kind === 'other'
+      ? otherLabel(last.body, t)
+      : last.kind === 'image' || last.kind === 'sticker'
+        ? caption
+          ? `${otherLabel(last.kind, t)}: ${caption}`
+          : otherLabel(last.kind, t)
+        : last.body;
   return last.fromBot ? t('Bot: {message}', { message: body }) : body;
 }
 

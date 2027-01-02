@@ -42,6 +42,7 @@ const message = (body: string, direction: 'IN' | 'OUT' = 'IN'): WhatsAppChatMess
   body,
   createdAt: hours(-1),
   pending: false,
+  mediaStatus: null,
   fromBot: false,
   kind: 'text',
 });

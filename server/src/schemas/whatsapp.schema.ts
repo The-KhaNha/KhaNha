@@ -117,13 +117,17 @@ export const fakeWhatsAppInboundSchema = z
     text: z.string().min(1).max(INBOUND_TEXT_MAX).optional(),
     /** A tap on one of the bot's buttons or list rows, by its id, in place of a text. */
     replyId: z.string().min(1).max(256).optional(),
+    /** A photo or sticker (P16 PR 06), `text` its caption; the fake provider serves its picture. */
+    media: z.enum(['image', 'sticker']).optional(),
     name: z.string().min(1).max(100).optional(),
     messageId: z.string().min(1).max(256).optional(),
     /** How long ago the customer sent it (Meta's `timestamp`): a delivery Meta made late. Default: now. */
     sentSecondsAgo: z.number().int().min(0).max(LATE_DELIVERY_MAX_SECONDS).optional(),
   })
   .strict()
-  .refine((v) => (v.text === undefined) !== (v.replyId === undefined), {
-    message: 'Send a text or a replyId.',
-  });
+  .refine(
+    (v) =>
+      v.media ? v.replyId === undefined : (v.text === undefined) !== (v.replyId === undefined),
+    { message: 'Send a text, a replyId, or a media with an optional text.' },
+  );
 export type FakeWhatsAppInboundInput = z.infer<typeof fakeWhatsAppInboundSchema>;

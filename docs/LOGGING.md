@@ -178,7 +178,9 @@ told apart by `process`.
 `null` in the body when the read fails. A handler's own lines (`notifyHandler`'s `info` "Order event", "Complaint event" and "Pre-order run closed" (`windowRunId`); `mediaHandler`'s `info` "Photo processed" with
 `uploadId` and `variants`, and `warn` "Photo refused" with `uploadId` and `failure`, a photo that can never be processed; `info` "Media swept" with
 `uploads` and `failed`, once a night, and `warn` "Media sweep skipped an upload" with `err` and `uploadId`:
-expected, but worth noticing; `paymentsHandler`'s `info` "Payment event handled" and `error` "Refund needs manual review" with `refundId` and `attempts`, the last attempt of a refund, which then waits for a person) use the logger it is given.
+expected, but worth noticing; `paymentsHandler`'s `info` "Payment event handled" and `error` "Refund needs manual review" with `refundId` and `attempts`, the last attempt of a refund, which then waits for a person; `whatsappHandler`'s `info` "WhatsApp photo stored" with
+`messageId` and `uploadId`, and `warn` "WhatsApp photo not kept" with `messageId` and `reason`, never the media id or
+its link) use the logger it is given.
 
 ### The reconciler
 

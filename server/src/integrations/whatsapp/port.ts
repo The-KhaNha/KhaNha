@@ -27,6 +27,11 @@ export interface WhatsAppSender {
   sendTemplate(from: string, to: string, template: TemplateMessage): Promise<string>;
   /** A contact card: the bot's "Call" (P7-B.3b). `phone` as the café wrote it. */
   sendContact(from: string, to: string, contact: { name: string; phone: string }): Promise<string>;
+  /**
+   * A photo or sticker the customer sent (P16 PR 06): Meta's short-lived link for `mediaId`, then its bytes. Refuses
+   * (not retryable) a file over `maxBytes`. Throws an IntegrationError like a send.
+   */
+  downloadMedia(mediaId: string, maxBytes: number): Promise<{ bytes: Buffer; mime: string }>;
 }
 
 /**
@@ -49,7 +54,12 @@ export interface InboundMessage {
   sentAt: string | null;
   /** The label of the button or list row tapped (`interactive`), as the customer saw it; the chat history shows it. */
   title: string | null;
+  /** A photo's or sticker's media id and type, to fetch from Meta (a photo's caption is `text`); null for the rest. */
+  media: { id: string; mime: string } | null;
 }
+
+/** The kinds whose picture the chat shows (D11); any other kind is a labelled placeholder. */
+export const SHOWN_MEDIA = new Set(['image', 'sticker']);
 
 /** Longest text kept from one message (whatsapp_events.body); WhatsApp allows 4096. */
 export const INBOUND_TEXT_MAX = 4096;
@@ -111,13 +121,18 @@ export function parseInbound(body: unknown): InboundMessage[] {
         const interactive = field(message, 'interactive');
         const tapped = field(interactive, 'button_reply') ?? field(interactive, 'list_reply');
         const title = type === 'interactive' ? field(tapped, 'title') : null;
+        const picture = SHOWN_MEDIA.has(type) ? field(message, type) : undefined;
+        const mediaId = str(field(picture, 'id'), 256);
+        const mime = str(field(picture, 'mime_type'), 100);
         const body =
           type === 'text'
             ? field(field(message, 'text'), 'body')
-            : type === 'interactive'
-              ? (field(field(interactive, 'button_reply'), 'id') ??
-                field(field(interactive, 'list_reply'), 'id'))
-              : null;
+            : picture !== undefined
+              ? field(picture, 'caption')
+              : type === 'interactive'
+                ? (field(field(interactive, 'button_reply'), 'id') ??
+                  field(field(interactive, 'list_reply'), 'id'))
+                : null;
         const contact = contacts.find(
           (c) => field(c, 'user_id') === waId || field(c, 'wa_id') === senderPhone,
         );
@@ -142,6 +157,7 @@ export function parseInbound(body: unknown): InboundMessage[] {
             typeof title === 'string' && title.trim()
               ? truncateCodePoints(title.trim(), TAP_TITLE_MAX)
               : null,
+          media: mediaId && mime && /^[\w.-]+$/.test(mediaId) ? { id: mediaId, mime } : null,
         });
       }
     }

@@ -85,6 +85,7 @@ describe('parseInbound', () => {
         senderName: null,
         sentAt: null,
         title: null,
+        media: null,
       },
       {
         messageId: 'wamid.2',
@@ -96,6 +97,7 @@ describe('parseInbound', () => {
         senderName: null,
         sentAt: null,
         title: null,
+        media: null,
       },
     ]);
   });
@@ -133,6 +135,44 @@ describe('parseInbound', () => {
       ['ORDERS', null, null],
       // The label the history shows, trimmed and cut to what the column keeps (P16).
       ['CHAT', null, 'Message the café'.padEnd(TAP_TITLE_MAX, '!')],
+    ]);
+  });
+
+  it("keeps a photo's and a sticker's media id and type, a photo's caption, and no media for other kinds", () => {
+    const parsed = parseInbound(
+      body([
+        {
+          from: '919876543210',
+          id: 'wamid.p',
+          type: 'image',
+          image: { id: '1234567890', mime_type: 'image/jpeg', caption: 'Wrong order?' },
+        },
+        {
+          from: '919876543210',
+          id: 'wamid.s',
+          type: 'sticker',
+          sticker: { id: '55', mime_type: 'image/webp' },
+        },
+        {
+          from: '919876543210',
+          id: 'wamid.a',
+          type: 'audio',
+          audio: { id: '66', mime_type: 'audio/ogg' },
+        },
+        // A media id that is not Meta's shape is no media: it would become part of a URL.
+        {
+          from: '919876543210',
+          id: 'wamid.x',
+          type: 'image',
+          image: { id: '../me', mime_type: 'image/jpeg' },
+        },
+      ]),
+    );
+    expect(parsed.map((m) => [m.type, m.text, m.media])).toEqual([
+      ['image', 'Wrong order?', { id: '1234567890', mime: 'image/jpeg' }],
+      ['sticker', null, { id: '55', mime: 'image/webp' }],
+      ['audio', null, null],
+      ['image', null, null],
     ]);
   });
 
@@ -257,5 +297,65 @@ describe('metaWhatsAppSender', () => {
     // Meta answered, so it did not send: a definite refusal, retryable or not.
     answer(429, {});
     await expect(sender.sendText('1', '91', 'x')).rejects.toMatchObject({ unknownOutcome: false });
+  });
+
+  describe('downloadMedia', () => {
+    const answers = (...steps: (() => Response)[]) => {
+      const fetch = vi.fn((_url: string, _init: RequestInit) => Promise.resolve(steps.shift()!()));
+      vi.stubGlobal('fetch', fetch);
+      return fetch;
+    };
+    const json = (status: number, body: unknown) => () =>
+      new Response(JSON.stringify(body), { status });
+    const link = 'https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1';
+
+    it("asks Meta for the link, then fetches it with the token, and returns the bytes and Meta's type", async () => {
+      const fetch = answers(
+        json(200, { url: link, mime_type: 'image/jpeg', file_size: 3 }),
+        () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }),
+      );
+      const file = await metaWhatsAppSender('token').downloadMedia('1234', 100);
+      expect(file).toEqual({ bytes: Buffer.from([1, 2, 3]), mime: 'image/jpeg' });
+      expect(fetch.mock.calls[0]![0]).toBe('https://graph.facebook.com/v27.0/1234');
+      expect(fetch.mock.calls[1]![0]).toBe(link);
+      expect(fetch.mock.calls[1]![1].headers).toEqual({ Authorization: 'Bearer token' });
+    });
+
+    it('never sends the token to a link outside Meta, and refuses it for good', async () => {
+      const fetch = answers(json(200, { url: 'https://evil.example/x', mime_type: 'image/jpeg' }));
+      await expect(metaWhatsAppSender('token').downloadMedia('1', 100)).rejects.toMatchObject({
+        retryable: false,
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a file over the cap, by its stated size or by what arrives', async () => {
+      answers(json(200, { url: link, mime_type: 'image/jpeg', file_size: 101 }));
+      await expect(metaWhatsAppSender('t').downloadMedia('1', 100)).rejects.toMatchObject({
+        retryable: false,
+      });
+      answers(
+        json(200, { url: link, mime_type: 'image/jpeg' }),
+        () => new Response(new Uint8Array(101), { status: 200 }),
+      );
+      await expect(metaWhatsAppSender('t').downloadMedia('1', 100)).rejects.toMatchObject({
+        retryable: false,
+      });
+    });
+
+    it('retries an outage or throttling, not a refused id', async () => {
+      answers(json(503, {}));
+      await expect(metaWhatsAppSender('t').downloadMedia('1', 100)).rejects.toMatchObject({
+        retryable: true,
+      });
+      answers(json(400, { error: { code: 100 } }));
+      await expect(metaWhatsAppSender('t').downloadMedia('1', 100)).rejects.toMatchObject({
+        retryable: false,
+      });
+      answers(json(200, { url: link, mime_type: 'image/jpeg' }), json(429, {}));
+      await expect(metaWhatsAppSender('t').downloadMedia('1', 100)).rejects.toMatchObject({
+        retryable: true,
+      });
+    });
   });
 });
