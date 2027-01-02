@@ -23,7 +23,7 @@ import {
   ANALYTICS_CSV_HEADER,
   toAnalyticsCsvCells,
   toAnalyticsFiguresDto,
-} from '../../src/utils/serializers';
+} from '../../src/utils/insightSerializers';
 
 const day = (businessDate: string, over: Partial<DayFigures> = {}): DayFigures => ({
   ...zeroDay(businessDate),

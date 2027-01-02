@@ -27,12 +27,11 @@ import type { AdminAuditPageDto, AuditPageDto } from '../types/api';
 import type { BodyHandler, QueryHandler } from '../types/http';
 import {
   toAdminAuditEntryDto,
-  toAdminRefundDto,
   toAuditEntryDto,
   toFeatureFlagDto,
-  toReconExceptionDto,
   toSiteSettingsDto,
 } from '../utils/serializers';
+import { toAdminRefundDto, toReconExceptionDto } from '../utils/insightSerializers';
 
 export const getSettings: RequestHandler = async (_req, res) => {
   res.json({ settings: toSiteSettingsDto(await settingsService.getSettings()) });

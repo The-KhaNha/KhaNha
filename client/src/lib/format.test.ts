@@ -26,6 +26,10 @@ describe('format', () => {
     expect(formatAgo(0, 12_000)).toBe('12s ago');
     expect(formatAgo(0, 180_000)).toBe('3 min ago');
     expect(formatAgo(10_000, 0)).toBe('Just now');
+    // A pre-order can wait days: never "2880 min ago".
+    expect(formatAgo(0, 59 * 60_000)).toBe('59 min ago');
+    expect(formatAgo(0, 2 * 3_600_000)).toBe('2 h ago');
+    expect(formatAgo(0, 2 * 86_400_000)).toBe('2 d ago');
   });
 
   it('takes the first letter of a name', () => {

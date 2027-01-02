@@ -63,6 +63,12 @@ module "secrets" {
     AWS_REGION       = var.region
     # Where the browser posts the presigned upload form (the web image's CSP connect-src).
     MEDIA_UPLOAD_ORIGIN = "https://${module.media.regional_domain_name}"
+    # Razorpay in live mode (production is always live, staging always test; docs/PAYMENTS.md "Razorpay"). The API
+    # refuses to start with it and no keys: RAZORPAY_KEY_ID (rzp_live_…), RAZORPAY_KEY_SECRET and
+    # RAZORPAY_WEBHOOK_SECRET go in the secret khanha/production/app before this is applied. Only stores with the
+    # real_payments flag take money. The origins open the web's CSP to Razorpay's checkout popup.
+    PAYMENT_PROVIDER    = "razorpay"
+    PAYMENT_SDK_ORIGINS = "https://checkout.razorpay.com https://api.razorpay.com https://lumberjack.razorpay.com"
   }
 }
 

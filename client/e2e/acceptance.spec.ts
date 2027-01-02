@@ -87,7 +87,7 @@ test('accepting moves the card out of To accept', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^To accept/ })).toContainText('1');
   await expect(page.getByRole('timer')).toContainText(/Answer within 5:00/);
   await page.getByRole('button', { name: 'Accept', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Start Preparing' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
   await expect(page.getByRole('timer')).toBeHidden();
   await expect(page.getByRole('button', { name: /^To accept/ })).toBeHidden();
   expect(calls.accept).toBe(1);

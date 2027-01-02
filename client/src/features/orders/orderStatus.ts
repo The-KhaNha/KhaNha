@@ -235,6 +235,17 @@ export function statusMeta(status: string): StatusMeta {
     : FALLBACK_STATUS_META;
 }
 
+/** A tile is narrow: its button says the step in a word. The opened order keeps the full label. */
+const TILE_ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
+  PLACED: tr('Start'),
+  PREPARING: tr('Ready'),
+  READY: tr('Hand over'),
+};
+
+export function tileActionLabel(status: OrderStatus): string | null {
+  return TILE_ACTION_LABEL[status] ?? statusMeta(status).actionLabel;
+}
+
 export function isTerminal(status: OrderStatus): boolean {
   return TERMINAL_STATUSES.includes(status);
 }

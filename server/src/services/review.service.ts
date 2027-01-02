@@ -18,7 +18,7 @@ import {
   validationError,
 } from '../utils/errors';
 import { isUuid } from '../utils/ids';
-import { toManagedReviewDto, toPublicReviewDto } from '../utils/serializers';
+import { toManagedReviewDto, toPublicReviewDto } from '../utils/insightSerializers';
 import { chunked, raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { isEnabled } from './flags.service';
 import { getOrder } from './order.service';

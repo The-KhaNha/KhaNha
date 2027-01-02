@@ -235,7 +235,8 @@ describe('FeatureSwitches', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save rules' }));
     expect(await within(sheet).findByText('Bad rules.')).toBeInTheDocument();
     expect(percent).toHaveValue('50');
-    expect(svc.fetchFeatureFlags).toHaveBeenCalledTimes(2);
+    // The reload starts in an effect of a later commit than the one that shows the error (TODO 66): wait for it.
+    await waitFor(() => expect(svc.fetchFeatureFlags).toHaveBeenCalledTimes(2));
   });
 
   const goBack = async () => {

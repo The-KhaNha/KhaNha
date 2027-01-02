@@ -56,21 +56,24 @@ describe('StaffOrderCard', () => {
     }
   });
 
-  // The customer pays at the counter (no money is taken online): the card says what to take.
-  it('labels the total "To collect" while a counter payment is due, and "Total" once collected', () => {
+  // The customer pays at the counter (no money is taken online): the tile says what to take, and nothing otherwise.
+  it('shows "To collect" only while a counter payment is due: no total, price or order number', () => {
+    const pickup = { token: 'A-007', code: null, qrPayload: null };
     const { rerender } = render(
-      <StaffOrderCard order={order} pending={false} onChangeStatus={() => {}} />,
+      <StaffOrderCard order={{ ...order, pickup }} pending={false} onChangeStatus={() => {}} />,
     );
     expect(screen.getByText('To collect')).toBeInTheDocument();
+    expect(screen.queryByText(/Order #7/)).toBeNull();
     rerender(
       <StaffOrderCard
-        order={{ ...order, status: 'COLLECTED' }}
+        order={{ ...order, pickup, status: 'COLLECTED' }}
         pending={false}
         onChangeStatus={() => {}}
       />,
     );
-    expect(screen.queryByText('To collect')).not.toBeInTheDocument();
-    expect(screen.getByText('Total')).toBeInTheDocument();
+    expect(screen.queryByText('To collect')).toBeNull();
+    expect(screen.queryByText('Total')).toBeNull();
+    expect(screen.queryByText(/120/)).toBeNull();
   });
 
   // A direction override (U+202E) in the name would otherwise reverse the rest of its line.
@@ -102,11 +105,35 @@ describe('StaffOrderCard', () => {
     expect(options).not.toHaveClass('text-muted');
   });
 
-  it('offers a waiting pre-order no step forward, only Cancel: its batch starts it (P7-B.5)', () => {
-    const placed: Order = { ...order, status: 'PLACED' };
-    render(<StaffOrderCard order={placed} pending={false} onChangeStatus={() => {}} waiting />);
-    expect(screen.queryByRole('button', { name: 'Start Preparing' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Cancel order' })).toBeInTheDocument();
+  it('offers a waiting pre-order no button at all: its batch starts it (P7-B.5)', () => {
+    render(<StaffOrderCard order={order} pending={false} onChangeStatus={() => {}} waiting />);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('names three lines and counts the rest, in gold when a hidden line has a note', () => {
+    const line = (n: number, note: string | null = null) => ({
+      ...order.items[0]!,
+      id: `l${n}`,
+      name: `Dish ${n}`,
+      note,
+    });
+    const card = (items: Order['items']) => (
+      <StaffOrderCard order={{ ...order, items }} pending={false} onChangeStatus={() => {}} />
+    );
+    const { rerender } = render(card([1, 2, 3].map((n) => line(n))));
+    expect(screen.queryByText(/more/)).toBeNull();
+    rerender(card([1, 2, 3, 4, 5].map((n) => line(n))));
+    expect(screen.queryByText('Dish 4')).toBeNull();
+    expect(screen.getByText('+2 more')).not.toHaveClass('bg-gold-50');
+    rerender(card([line(1), line(2), line(3), line(4, 'No nuts')]));
+    expect(screen.getByText('+1 more')).toHaveClass('bg-gold-50');
+  });
+
+  it('shows the whole order note on the tile: an allergy at its end must not fall behind an ellipsis', () => {
+    const note = 'Please pack it separately, and no peanuts at all: severe allergy';
+    render(<StaffOrderCard order={{ ...order, note }} pending={false} onChangeStatus={() => {}} />);
+    const shown = screen.getByText(note).closest('p')!;
+    expect(shown.className).not.toMatch(/line-clamp|truncate/);
   });
 
   it("shows a line's note under it, so the kitchen sees 'no onions' (P7-B.5)", () => {
@@ -142,12 +169,12 @@ describe('StaffOrderCard on the payment states', () => {
 describe('StaffOrderCard pickup token', () => {
   const pickup = { token: 'A-007', code: null, qrPayload: null };
 
-  it('headlines the token and keeps the order number as a quiet reference', () => {
+  it('headlines the token and leaves the order number to the opened order', () => {
     render(
       <StaffOrderCard order={{ ...order, pickup }} pending={false} onChangeStatus={() => {}} />,
     );
     expect(screen.getByText('A-007')).toBeInTheDocument();
-    expect(screen.getByText(/Order #7/)).toBeInTheDocument();
+    expect(screen.queryByText(/Order #7/)).toBeNull();
   });
 
   it('keeps #number for an order placed before tokens', () => {
@@ -176,7 +203,7 @@ describe('StaffOrderCard pickup token', () => {
     const onChangeStatus = vi.fn();
     const ready = { ...order, pickup, status: 'READY' as const };
     render(<StaffOrderCard order={ready} pending={false} onChangeStatus={onChangeStatus} />);
-    fireEvent.click(screen.getByRole('button', { name: STATUS_META.READY.actionLabel! }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hand over' }));
     expect(onChangeStatus).toHaveBeenCalledWith(ready, 'COLLECTED');
   });
 });
@@ -300,43 +327,6 @@ describe('StaffOrderCard awaiting the café', () => {
       target: { value: 'a'.repeat(201) },
     });
     expect(screen.getByRole('button', { name: 'Reject and refund' })).toBeDisabled();
-  });
-
-  it('promises no refund when cancelling an order with no payment record', () => {
-    render(<StaffOrderCard order={order} pending={false} onChangeStatus={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }));
-    expect(screen.queryByText(/refunded in full/)).not.toBeInTheDocument();
-    expect(screen.getByText(/nothing will be refunded/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cancel and refund' })).not.toBeInTheDocument();
-  });
-
-  it('needs a reason before Cancel goes out, offers no sold-out option, and sends { reason, note }', () => {
-    const onChangeStatus = vi.fn();
-    render(
-      <StaffOrderCard
-        order={{ ...order, payment: { state: 'PAID', provider: 'cashfree' } }}
-        pending={false}
-        onChangeStatus={onChangeStatus}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }));
-    expect(screen.getByText(/will be refunded in full/)).toBeInTheDocument();
-    const confirm = screen.getByRole('button', { name: 'Cancel and refund' });
-    expect(confirm).toBeDisabled();
-    fireEvent.click(screen.getByLabelText('Out of stock'));
-    expect(screen.queryByLabelText(/sold out/)).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/Note for the café's records/), {
-      target: { value: ' sorry ' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel and refund' }));
-    expect(onChangeStatus).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'o1' }),
-      'CANCELLED',
-      {
-        reason: 'OUT_OF_STOCK',
-        note: 'sorry',
-      },
-    );
   });
 });
 

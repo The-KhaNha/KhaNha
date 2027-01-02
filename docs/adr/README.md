@@ -29,7 +29,7 @@ and later phases link to the ADRs they depend on.
 | [010] | Live updates through polling plus Web Push                         | Accepted, amended   | [P6.3][p6.3], [P10.3][p10.3] |
 | [011] | Supabase Free and GitHub Free                                      | Accepted, amended   | all (constraints)            |
 | [012] | The staff section in Hindi                                         | Accepted            | staff board, Manage          |
-| [013] | WhatsApp on Meta's Cloud API, a number per café                    | Proposed            | P7-B.3                       |
+| [013] | WhatsApp on Meta's Cloud API, a number per café or a shared one    | Proposed, amended   | P7-B.3                       |
 | [014] | Discovery ranked on the device; a location never leaves it         | Accepted            | P12                          |
 
 [p0.3]: ../../plans/ROADMAP.md#p03-semantic-versioning-with-change-intents

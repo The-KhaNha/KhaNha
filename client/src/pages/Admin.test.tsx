@@ -236,6 +236,14 @@ describe('AdminPage', () => {
     expect(admin.fetchSiteSettings).toHaveBeenCalledTimes(1);
   });
 
+  it('gives the desktop rail its own scroll, held within the window', async () => {
+    desktop(true);
+    admin.fetchSiteSettings.mockResolvedValue(saved);
+    renderAt('/admin');
+    const rail = await screen.findByRole('complementary', { name: 'Admin sections' });
+    expect(rail).toHaveClass('sticky', 'overflow-y-auto', 'max-h-[calc(100dvh-6rem)]');
+  });
+
   const openReads = () =>
     complaints.fetchEscalated.mock.calls.filter(([view]) => view === 'open').length;
   const complaintsRow = () => screen.getByRole('link', { name: /Complaints/ });

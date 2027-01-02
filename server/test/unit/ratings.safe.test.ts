@@ -8,7 +8,7 @@ import {
   moderateReviewSchema,
   reportReviewSchema,
 } from '../../src/schemas/review.schema';
-import { reviewAuthor } from '../../src/utils/serializers';
+import { reviewAuthor } from '../../src/utils/insightSerializers';
 
 const S = { ratingMinCount: 5, ratingPriorMean: 4, ratingPriorWeight: 10 };
 

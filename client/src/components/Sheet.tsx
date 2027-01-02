@@ -21,6 +21,8 @@ interface SheetProps {
   onClose: () => void;
   /** While an action is out: Escape and the backdrop do nothing, the action goes on regardless. */
   locked?: boolean;
+  /** `wide`: a dialog wide enough to read across a counter (the staff board's order). */
+  width?: 'default' | 'wide';
   /** Extra classes for the panel (a taller sheet scrolls inside itself). */
   className?: string;
   children: ReactNode;
@@ -36,6 +38,7 @@ export function Sheet({
   describedBy,
   onClose,
   locked,
+  width = 'default',
   className,
   children,
 }: SheetProps) {
@@ -67,7 +70,11 @@ export function Sheet({
     const onKey = (event: KeyboardEvent) => {
       // A control inside that used Escape itself (an open Select list) prevented the default.
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (Math.max(...openSheets) === rank) dismiss?.();
+      if (Math.max(...openSheets) !== rank) return;
+      // Claimed even when locked: the browser runs microtasks between listeners, so this sheet may already be gone
+      // when the one under it hears the same key, and that one must not close too.
+      event.preventDefault();
+      dismiss?.();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -92,7 +99,8 @@ export function Sheet({
         aria-describedby={describedBy}
         tabIndex={-1}
         className={cn(
-          'relative w-full animate-sheet-up rounded-t-card bg-surface p-5 pb-safe shadow-float outline-none md:max-w-[420px] md:animate-scale-in md:rounded-card',
+          'relative w-full animate-sheet-up rounded-t-card bg-surface p-5 pb-safe shadow-float outline-none md:animate-scale-in md:rounded-card',
+          width === 'wide' ? 'md:max-w-2xl' : 'md:max-w-[420px]',
           className,
         )}
       >

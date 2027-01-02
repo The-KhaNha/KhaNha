@@ -8,7 +8,7 @@ import type {
 import * as analyticsService from '../services/analytics.service';
 import type { QueryHandler } from '../types/http';
 import { csvLine } from '../utils/csv';
-import { ANALYTICS_CSV_HEADER, toAnalyticsCsvCells } from '../utils/serializers';
+import { ANALYTICS_CSV_HEADER, toAnalyticsCsvCells } from '../utils/insightSerializers';
 
 // A store's takings are for its managers' eyes only: never kept by a browser or a shared cache.
 const PRIVATE = 'private, no-store';

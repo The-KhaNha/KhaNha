@@ -62,16 +62,22 @@ export function formatDayTime(
   t: Translate = interpolate,
 ): string {
   const date = typeof input === 'string' ? new Date(input) : input;
+  return `${formatDayLabel(date, now, t)}, ${formatTime(date)}`;
+}
+
+/** "Today" · "Yesterday" · "19 Sep" · "19 Sep 2025" */
+export function formatDayLabel(
+  input: string | Date,
+  now: Date = new Date(),
+  t: Translate = interpolate,
+): string {
+  const date = typeof input === 'string' ? new Date(input) : input;
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-
-  let day: string;
-  if (isSameDay(date, now)) day = t('Today');
-  else if (isSameDay(date, yesterday)) day = t('Yesterday');
-  else if (date.getFullYear() === now.getFullYear()) day = dayFormatter.format(date);
-  else day = dayYearFormatter.format(date);
-
-  return `${day}, ${formatTime(date)}`;
+  if (isSameDay(date, now)) return t('Today');
+  if (isSameDay(date, yesterday)) return t('Yesterday');
+  if (date.getFullYear() === now.getFullYear()) return dayFormatter.format(date);
+  return dayYearFormatter.format(date);
 }
 
 /** "~10–15 min" */
@@ -90,7 +96,11 @@ export function formatAgo(
   if (seconds < 5) return t('Just now');
   if (seconds < 60) return t('{n}s ago', { n: seconds });
   const minutes = Math.round(seconds / 60);
-  return t('{n} min ago', { n: minutes });
+  if (minutes < 60) return t('{n} min ago', { n: minutes });
+  // A pre-order can wait days on the board: hours, then days, never "2880 min ago".
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return t('{n} h ago', { n: hours });
+  return t('{n} d ago', { n: Math.floor(hours / 24) });
 }
 
 /** First letter of a name for avatars. */

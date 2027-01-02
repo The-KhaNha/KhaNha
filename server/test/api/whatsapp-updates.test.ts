@@ -84,6 +84,29 @@ describe('order updates (PR 21)', () => {
     }
   });
 
+  it('a café on the shared KhaNha number gets its updates queued and sent from that number (P16)', async () => {
+    await setCap(1000);
+    const platform = (await import('../../src/utils/env.js')).env.WHATSAPP_PLATFORM_PHONE_NUMBER_ID;
+    await supabaseAdmin
+      .from('stores')
+      .update({ whatsapp_status: 'OFF', whatsapp_shared: true })
+      .eq('id', store.b)
+      .throwOnError();
+    app.invalidate();
+    try {
+      const id = await order(customer, 'b', 'READY');
+      const { sent } = await notify(id, 'order.ready');
+      expect(sent).toEqual([expect.objectContaining({ from: platform, kind: 'template' })]);
+    } finally {
+      await supabaseAdmin
+        .from('stores')
+        .update({ whatsapp_status: 'LIVE', whatsapp_shared: false })
+        .eq('id', store.b)
+        .throwOnError();
+      app.invalidate();
+    }
+  });
+
   it('an unlinked or opted-out customer, a café with no live number, and the flag off send nothing', async () => {
     expect((await notify(await order(other, 'a', 'READY'), 'order.ready')).sent).toEqual([]);
     await request(server).patch('/api/me/whatsapp').set(as(customer)).send({ updates: false });

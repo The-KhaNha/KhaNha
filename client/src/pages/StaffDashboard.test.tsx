@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent } from '@testing-library/react';
@@ -31,6 +31,7 @@ const runsRead = vi.hoisted(() => ({ data: null as unknown, error: null as unkno
 const boardProps = vi.hoisted(() => ({
   orders: [] as { id: string }[] | null,
   preorders: undefined as undefined | { waiting: { id: string }[] },
+  fresh: [] as string[],
 }));
 vi.mock('../features/orders/useOrderRuns', () => ({
   useOrderRuns: () => ({ ...runsRead, reload: () => {} }),
@@ -44,7 +45,11 @@ vi.mock('../features/orders/StaffBoard', () => ({
     connectionAction,
     orders,
     preorders,
+    freshIds,
+    onOpen,
   }: {
+    onOpen?: (o: { id: string }) => void;
+    freshIds: ReadonlySet<string>;
     orders: { id: string }[] | null;
     preorders?: { waiting: { id: string }[] };
     onReject?: (o: unknown, choice: unknown) => void;
@@ -60,6 +65,7 @@ vi.mock('../features/orders/StaffBoard', () => ({
     boardRenders.count += 1;
     boardProps.orders = orders;
     boardProps.preorders = preorders;
+    boardProps.fresh = [...freshIds];
     return (
       <>
         {onVerify && (
@@ -92,6 +98,11 @@ vi.mock('../features/orders/StaffBoard', () => ({
         >
           Reject
         </button>
+        {[...(preorders?.waiting ?? []), ...(orders ?? [])].map((o) => (
+          <button key={o.id} type="button" onClick={() => onOpen?.(o)}>
+            Open {o.id}
+          </button>
+        ))}
         <p data-testid="action-errors">{JSON.stringify(actionErrors)}</p>
         {connectionAction}
       </>
@@ -144,7 +155,6 @@ vi.mock('../features/whatsapp/useChats', () => ({
     };
   },
 }));
-vi.mock('../features/whatsapp/WhatsAppInbox', () => ({ default: () => <p>The inbox</p> }));
 vi.mock('../features/stores/useStores', () => ({
   useStores: () => ({
     stores: null,
@@ -161,6 +171,7 @@ vi.mock('../services/orders', async (original) => ({
   ...(await original<typeof import('../services/orders')>()),
   commandOrder: command,
   rejectOrder: rejectCall,
+  fetchStoreOrder: vi.fn().mockResolvedValue({ timeline: [] }),
 }));
 const rejectCall = vi.hoisted(() => vi.fn());
 const soldOutCall = vi.hoisted(() => vi.fn());
@@ -643,7 +654,7 @@ describe('starting an order from a batch (P7-B.8)', () => {
   });
 });
 
-describe('the WhatsApp tab', () => {
+describe('the WhatsApp link', () => {
   const features = settingsRead.current.features;
   afterEach(() => {
     settingsRead.current.features = features;
@@ -676,10 +687,10 @@ describe('the WhatsApp tab', () => {
     settingsRead.current.features = { ...features, whatsapp_chat: true };
     chatsRead.data = { inbox: false, chats: [] };
     renderBoard();
-    expect(screen.queryByRole('button', { name: /WhatsApp/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /WhatsApp/ })).not.toBeInTheDocument();
   });
 
-  it('counts the chats waiting and swaps the board for the inbox', async () => {
+  it('links to the chats page with the count waiting', () => {
     settingsRead.current.features = { ...features, whatsapp_chat: true };
     // Only the chats the staff have count (P16 lists the bot's too).
     chatsRead.data = {
@@ -687,10 +698,10 @@ describe('the WhatsApp tab', () => {
       chats: [{ mode: 'STAFF' }, { mode: 'BOT' }, { mode: 'STAFF' }],
     };
     renderBoard();
-    act(() => screen.getByRole('button', { name: 'WhatsApp (2)' }).click());
-    expect(await screen.findByText('The inbox')).toBeInTheDocument();
-    act(() => screen.getByRole('button', { name: 'Orders' }).click());
-    expect(screen.queryByText('The inbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'WhatsApp (2)' })).toHaveAttribute(
+      'href',
+      '/staff/cafe/chats',
+    );
   });
 
   it('shows the chats load error with a retry before any answer', () => {
@@ -701,16 +712,28 @@ describe('the WhatsApp tab', () => {
     act(() => screen.getByRole('button', { name: /Retry/ }).click());
     expect(chatsRead.reload).toHaveBeenCalled();
   });
+});
 
-  it('keeps an open inbox mounted when a poll reports the inbox off', async () => {
-    settingsRead.current.features = { ...features, whatsapp_chat: true };
-    chatsRead.data = { inbox: true, chats: [] };
-    const poll = renderBoard();
-    act(() => screen.getByRole('button', { name: 'WhatsApp' }).click());
-    expect(await screen.findByText('The inbox')).toBeInTheDocument();
-    chatsRead.data = { inbox: false, chats: [] };
-    poll();
-    expect(screen.getByText('The inbox')).toBeInTheDocument();
+describe('StaffDashboardPage arrivals', () => {
+  afterEach(() => {
+    board.orders = [];
+  });
+
+  it('flashes an order that arrived while another page was up', () => {
+    signInAt('cafe');
+    const open = () =>
+      render(
+        <MemoryRouter initialEntries={['/staff/cafe']}>
+          <Routes>
+            <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    board.orders = [makeOrder({ id: 'before' })] as never[];
+    open().unmount();
+    board.orders = [makeOrder({ id: 'before' }), makeOrder({ id: 'while-away' })] as never[];
+    open();
+    expect(boardProps.fresh).toEqual(['while-away']);
   });
 });
 
@@ -762,6 +785,20 @@ describe('StaffDashboardPage pre-orders', () => {
     open();
     expect(ids(boardProps.orders)).toEqual(['past']);
     expect(ids(boardProps.preorders?.waiting)).toEqual(['ahead']);
+  });
+
+  // The waiting list and the live lanes open the same sheet: only a waiting order loses its step forward.
+  it("offers no step forward in a waiting pre-order's sheet, and one for a live order", async () => {
+    runsRead.error = new ApiError(0, 'UNKNOWN', 'offline');
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Open ahead' }));
+    const waiting = await screen.findByRole('dialog');
+    expect(within(waiting).getByRole('button', { name: 'Cancel order' })).toBeInTheDocument();
+    expect(within(waiting).queryByRole('button', { name: 'Start Preparing' })).toBeNull();
+    fireEvent.click(within(waiting).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open past' }));
+    const live = await screen.findByRole('dialog');
+    expect(within(live).getByRole('button', { name: 'Start Preparing' })).toBeInTheDocument();
   });
 
   it('keeps every order live with pre-orders off, whatever an earlier read left', () => {

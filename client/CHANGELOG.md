@@ -2,6 +2,13 @@
 
 All notable changes to the client (`client/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.13.0 — 2027-01-02
+
+- Cuisine tags and the café's location in Manage, and search on the home page (P12)
+- Admin console: the section list on the left scrolls on its own on a desktop, so its lower sections are reachable without scrolling the page
+- The café's WhatsApp chats have their own page: every customer's chat with its history, switching between customers, a clear notice when a chat cannot be answered
+- The chat page shows photos and stickers customers send on WhatsApp, kept privately for that café's staff, and staff can send a photo with a caption. Cafés without a number of their own can be on KhaNha's shared WhatsApp number: customers pick the café there or arrive by its link, can switch café, and get order updates from it
+
 ## 0.12.0 — 2027-01-01
 
 - My restaurants and the data for restaurant discovery: cuisine tags, a café's location and a popularity rank on the store list, favourite stores for each account, and their site settings (P12)

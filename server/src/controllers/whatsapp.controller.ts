@@ -44,11 +44,26 @@ export async function receiveWebhook(req: Request, res: Response): Promise<void>
 
 /**
  * POST /api/fake-whatsapp/inbound (only while WHATSAPP_PROVIDER is `fake`, which production refuses): builds the body
- * Meta would send for one text message or one tap on a button, signs it with the app secret and delivers it the webhook's way.
+ * Meta would send for one text message, one tap on a button or one photo or sticker, signs it with the app secret and delivers it the webhook's way.
  */
 export const fakeInbound: BodyHandler<FakeWhatsAppInboundInput> = async (req, res) => {
-  const { phoneNumberId, from, fromUserId, text, replyId, name, messageId, sentSecondsAgo } =
+  const { phoneNumberId, from, fromUserId, text, replyId, media, name, messageId, sentSecondsAgo } =
     req.body;
+  const content = media
+    ? {
+        type: media,
+        [media]: {
+          id: String(Date.now()),
+          mime_type: media === 'image' ? 'image/jpeg' : 'image/webp',
+          ...(text && { caption: text }),
+        },
+      }
+    : replyId === undefined
+      ? { type: 'text', text: { body: text } }
+      : {
+          type: 'interactive',
+          interactive: { type: 'button_reply', button_reply: { id: replyId, title: replyId } },
+        };
   const raw = Buffer.from(
     JSON.stringify({
       object: 'whatsapp_business_account',
@@ -68,15 +83,7 @@ export const fakeInbound: BodyHandler<FakeWhatsAppInboundInput> = async (req, re
                     ...(fromUserId && { from_user_id: fromUserId }),
                     id: messageId ?? `wamid.fake.${randomUUID()}`,
                     timestamp: String(Math.floor(Date.now() / 1000) - (sentSecondsAgo ?? 0)),
-                    ...(replyId === undefined
-                      ? { type: 'text', text: { body: text } }
-                      : {
-                          type: 'interactive',
-                          interactive: {
-                            type: 'button_reply',
-                            button_reply: { id: replyId, title: replyId },
-                          },
-                        }),
+                    ...content,
                   },
                 ],
               },

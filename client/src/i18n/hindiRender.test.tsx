@@ -99,15 +99,14 @@ describe('the staff board in Hindi', () => {
     />
   );
 
-  it('shows a ticket with its status, total, actions and age in Hindi, and no English button text', () => {
+  it('shows a ticket with its status, total, action and age in Hindi, and no English button text', () => {
     inHindi(board());
     const card = screen.getByRole('article');
     expect(within(card).getByText('प्राप्त')).toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: 'बनाना शुरू करें' })).toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: 'ऑर्डर रद्द करें' })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'शुरू करें' })).toBeInTheDocument();
     expect(within(card).getByText('वसूलना है')).toBeInTheDocument();
     expect(within(card).getByText(/30 मिनट पहले/)).toBeInTheDocument();
-    expect(card.textContent).not.toMatch(/Start Preparing|Cancel order|ago|To collect/);
+    expect(card.textContent).not.toMatch(/Start|Cancel order|ago|To collect/);
     // Data stays as entered: the customer's name and the item.
     expect(within(card).getByText('Anishka')).toBeInTheDocument();
     expect(within(card).getByText(/Cold Coffee/)).toBeInTheDocument();
@@ -225,7 +224,7 @@ describe('the order sheet and the pause control in Hindi', () => {
     expect(screen.getByRole('button', { name: 'ऑर्डर रद्द करें' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'कॉल करें' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'इतिहास' })).toBeInTheDocument();
-    expect(screen.getByText('कुल')).toBeInTheDocument();
+    expect(screen.getByText('वसूलना है')).toBeInTheDocument();
     expect(await screen.findByText('प्राप्त')).toBeInTheDocument();
   });
 

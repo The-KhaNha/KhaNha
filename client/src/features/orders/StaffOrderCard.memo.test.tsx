@@ -91,4 +91,21 @@ describe('StaffOrderCard on a polled board', () => {
     rerender(card(3));
     expect(screen.getByText('Cook together · Cold Coffee × 3')).toBeInTheDocument();
   });
+
+  it('re-renders when the status pill is switched off (lanes from tablet width)', () => {
+    const onChange = () => {};
+    const { rerender } = render(
+      <StaffOrderCard order={order()} pending={false} onChangeStatus={onChange} />,
+    );
+    expect(screen.getByText('Placed')).toBeInTheDocument();
+    rerender(
+      <StaffOrderCard
+        order={order()}
+        pending={false}
+        onChangeStatus={onChange}
+        showStatus={false}
+      />,
+    );
+    expect(screen.queryByText('Placed')).toBeNull();
+  });
 });

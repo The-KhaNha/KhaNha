@@ -575,3 +575,55 @@ No remaining HIGH or MEDIUM performance finding.
 | 2026-12-20 | feat/p5-07-13-paid-path @ 804cdef + uncommitted | P5 PRs 07-13 (checkout v2, PaymentStep, order payment states, `OrderSuccess` removed, `payment` + `refunds` embedded in every order read). Chromium headless, Linux/WSL2, Node v24.21.0, local API and Supabase, preview of `vite build --mode development`, 360x640 DPR 1, Slow 4G, 4x CPU, cold, 3 runs. **Bundle:** initial JS 130,321 B gzip -9 = 127.3 KiB (one entry chunk; 129.9 KiB on 2026-12-14, -2.0%; budget 170); lazy `Checkout` 4,282 B, `Order` 6,345 B, `leavePage` 343 B; `Checkout`, `Order`, `Login`, `Register`, `StaffDashboard` all outside `index.html`'s initial set. `client/perf-budget.json` still lists the deleted `src/pages/OrderSuccess.tsx` in `lazyPages`, which `check-bundle.mjs` reads as eager (`eagerPages` returns it): CI fails until it is removed. **Web Vitals:** `/orders/:id` PLACED LCP 2004 ms (runs 2036/2004/1980; 2040 on 2026-12-14), CLS 0; `/orders/:id` PENDING_PAYMENT LCP 2012 ms (2032/2012/2012), CLS 0.0688 (new: the "Confirming your payment" card grows about 111 px into "Payment not completed" when the confirm answers, pushing the tracker; under 0.15); `/checkout` (1 item) LCP 1616 ms (1612/1616/1628), CLS 0, 14 requests, 217,381 B, `/config` twice then menu, the quote 300 ms later (debounce). **API (local, 20 warm samples):** `GET /api/orders/:id` p50 9 ms / p95 11 ms, 1,226 B (PLACED, 3 lines; payment+refunds+pickup embeds add about 80 B per order, a refund about 200 B); `GET /api/orders` customer (6 orders) p50 7 / p95 12 ms, 7,232 B (about 1.2 KB per order; 590 B per order on 2026-12-01, the lines and pickup block grew too); one PostgREST request per read (embeds, no N+1; `payments.order_id` unique, `refunds_order_id_idx`); `POST /api/checkout` 69 ms cold; `POST /api/orders/:id/payment/confirm` (paid at the fake provider, 5 samples) 23-33 ms / 841 B, a replay of it 6-9 ms; confirm is 5 serial database calls on the paid path (ownOrder, payment row, order_items for the ETA, confirm_payment, loadOrder). **Polling `/orders/:id` PENDING_PAYMENT:** 15 req/min, 4,500 B/min (304 at 300 B, 4 s), hidden 20 s = 0, one immediate fetch on resume. **Caching:** `/orders` and `/orders/:id` send `Cache-Control: no-cache`, `Vary: Authorization, Origin, Accept-Encoding`, a weak ETag, and answer 304 with 0 B body. |
 | 2026-12-22 | staging.khanha.in @ 6168667, then perf/slow-4g | **First measurement of staging itself** (CloudFront MAA edge, ap-south-1 host, Supabase Mumbai), Chromium with CDP: 400 ms latency, 400/400 kbps (about 50 KB/s), two profiles: 360x640 DPR 2 with 4x CPU, and 412x915 DPR 3 with no CPU throttle; medians of 2-3 runs; DNS/TCP/TLS are not throttled by CDP, so a real phone is about 1 s slower cold. **Cold / warm (s):** `/` FCP 4.6 / 1.25, useful 5.0 / 1.24 (high-end 5.7 / 1.01); menu FCP 4.6 / 1.3, LCP **10.4** (2x) and **14.1** (3x) on the 900w cover, menu items 5.2 / 6.8; `/cart` LCP 6.9; `/login` 6.7. The fast phone is no faster cold: first content is network-bound, and DPR 3 downloads more (menu 668 KB against 398 KB: the cover and the four Popular cards at 900w). **Waterfall:** HTML, then boot.js / Google Fonts CSS / the 131 KB entry (done 4.4 s) / CSS / runtime-env.js, then `/api/.../menu` and `/api/config` only after the entry ran (4.6-5.2 s), then photos; 3 sequential steps, 2 extra origins for the font (49 KB). **Already fine:** brotli for JS, CSS, HTML and JSON (CloudFront), `/assets` and photos immutable a year, API 304s (menu revalidation 0 B), no service-worker caching, API about 40 ms server time, no consistently slow endpoint. **Memory:** heap 2.5 MB after the menu, 3.8 MB after 40 sheet opens, DOM nodes flat, nothing grows idle; staging host 48% of 1 GB, swap 1.5%. **The causes and this PR's fixes** (staging is measured again after it merges): the cover gate's 2 s wait ran from the page's mount, so every photo shared the link with the cover (`useImagePainted` now waits from the image); 3x screens picked 900w for 188px cards (every photo now loads 400w first and sharpens in the background, `useSharperPhoto`); the data waited for the entry (boot.js starts the landing read); runtime-env.js was a round trip (now in the HTML) and boot.js revalidated (now stale-while-revalidate); Google Fonts' two origins and 49 KB (self-hosted, 28 KB); supabase-js 57 KB on a signed-in load (auth-js alone, 23.5 KB); no Supabase preconnect; no vendor chunk (React and the router, 79 KB, now cached across releases); a lone café cost a second round trip; polls never backed off. Bundle after (`check-bundle.mjs`, gzip -9): initial JS 141.6 KiB in 10 preloaded files, the same bytes as the one 142 KB entry before; budget 170. |
 | 2026-12-23 | feat/p7b-g5-preorders-customer `4b76577` + uncommitted | P7-B G5 (pre-orders), A/B against origin/dev, Apple M5, `vite build --mode development` previews, 360x640, Slow 4G, 4x CPU, cold, 3 runs interleaved. Initial JS 138.7 KiB (142,048 B; base 140,235, +1.3%; budget 170); `StaffDashboard` 13,231 B (+1,770), `Checkout` 4,943 B (+368), new shared `preOrders` chunk 3,884 B, all lazy. `/s/campus-cafe/menu` LCP 1,884 ms (runs 1760/1912/1884; base 1,876), CLS 0.0002, INP 64 ms (base 80), longest task 131 ms; 15 requests; menu 1,868 B encoded (same as base, no pre-orders in the data). Warm menu p50 2.5 / p95 2.9 ms, 304 = 0 B. Board (`order_windows` faked on): `order-window-runs` every poll, 16 per min, hidden tab 0 requests, one fetch on resume. Open: `runPlacesTaken` puts every run id in the URL and local PostgREST's gateway answers 414 from 206-207 ids (public menu would fail); it and the runs and prep-list reads are cut at `max_rows` 1000. |
+
+- **2027-01-02** · `feat/staff-board-tiles` `7a53efe4` + uncommitted (#428, staff board tiles; client only), **first staff board figures at a large
+  queue**. A/B against origin/dev, WSL2, Chromium (Playwright, Pixel 5 profile, DPR 2.75), `vite build --mode development`
+  previews served with gzip and a mocked API, 300 active orders (1-5 lines; 10,258 B gzip), Slow 4G, 4x CPU, cold, medians
+  of 3 runs. Each cell is origin/dev -> branch.
+
+  | Staff board, 300 orders              | 360x640                       | 1024x768                     |
+  | ------------------------------------ | ----------------------------- | ---------------------------- |
+  | LCP                                  | 2328 -> 2328 ms               | 2436 -> 2292 ms              |
+  | CLS on load                          | 0.0032 -> 0.0028              | 0.066 -> 0.012               |
+  | Total blocking time on load          | 62 -> 64 ms                   | 51 -> 31 ms                  |
+  | Tiles in the first viewport          | 1 -> 2                        | 6 -> 12                      |
+  | DOM elements, all 300 tiles mounted  | 11,882 -> 9,222               | 11,883 -> 8,623              |
+  | Full scroll, longest task            | 161/71/108 -> 66/none/none ms | 61/none/none -> none         |
+  | Poll changing one order              | 1 card renders, no long task  | 1 card renders, no long task |
+  | Open a 5-line order, tap interaction | 88 -> 80 ms                   | 80 -> 56 ms                  |
+  | Advance button interaction           | 64 -> 56 ms                   | 120 -> 80 ms                 |
+
+  Initial JS 156,610 -> 156,691 B gzip -9 (153.0 KiB, budget 170); `StaffDashboard` 12,271 -> 12,287 B; lazy
+  `OrderDetailSheet` 2,351 -> 2,549 B; CSS 15,280 -> 15,285 B. The board loads no photos; opening an order now loads one
+  400w variant per line (64px box, lazy; 7.5-26 KB each, 90.6 KB for five distinct dishes, immutable), no 900w. A hidden tab
+  sends 0 polls. Polling interval and API unchanged. No regression.
+
+- **2027-01-02** · `chore/todo-loose-ends-jan` `5346fb37` (TODO 19; no source change), **first store banner figures with a
+  photo slide** (P7-B.4, #321). WSL2, Chromium headless (Playwright), `vite build --mode development` preview, local API,
+  `/s/campus-cafe/menu` with one PROMOTION slide with a photo, 360x640, Slow 4G, 4x CPU, cold, medians of 3 runs. The
+  control is the same load with the slide dismissed.
+
+  | Menu, logged out | Photo slide, DPR 2       | Photo slide, DPR 1       | Slide dismissed, DPR 2   |
+  | ---------------- | ------------------------ | ------------------------ | ------------------------ |
+  | LCP (runs)       | 2268 ms (2288/2268/2152) | 2144 ms (2144/2148/2132) | 1800 ms (1800/1812/1796) |
+  | LCP element      | banner photo (400w)      | banner photo (400w)      | café name `h1`           |
+  | CLS (runs)       | 0.0021 (0.0021/0/0.0021) | 0.0021 (all three)       | 0 (all three)            |
+
+  The banner photo is 18,940 B (400w; budget 80 KiB), `loading="eager"` (first slide), in a reserved 130x137 px box; its
+  900w (63,494 B) is not requested. The small shift is at about 1.9 s, before the photo arrives, and moves the prep-time
+  pill and category chips, not the photo's box. The banner never moved on its own (`scrollLeft` 0 after 8 s idle); with
+  one slide, swiping and dots were not measured. Within budget (LCP 3000 ms, CLS 0.15). These runs had a store cover that answered 404.
+
+  **With a working cover** (same day and setup, cover repointed to files that exist):
+
+  | Menu, photo slide and cover | DPR 2                    | DPR 1                    |
+  | --------------------------- | ------------------------ | ------------------------ |
+  | LCP (runs)                  | 2024 ms (2024/2020/2088) | 2012 ms (2012/2068/2000) |
+  | LCP element                 | store cover (400w)       | store cover (400w)       |
+  | CLS (runs)                  | 0.0021 (0.0021/0.0021/0) | 0.0021 (0.0021/0/0.0021) |
+
+  The banner photo waits for the cover: its request starts 30 to 45 ms after the cover's response ends (DPR 2: cover done
+  at 1985/1985/2023 ms, banner requested at 2015/2028/2064 ms, cover painted at 2024/2020/2088 ms). At DPR 2 the 900w
+  cover (89,820 B) is fetched alongside the banner photo and does not move the LCP. Within budget. **Local-data caveat:**
+  the menu item photos answered 404 (their files sit under older seeded store ids), so no total-bytes figure was taken.
+  The 1,884 ms menu figure of 2026-12-23 was on another machine and data, so it is not a like-for-like comparison.

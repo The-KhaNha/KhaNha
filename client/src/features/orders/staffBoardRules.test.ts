@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeOrder } from '../../test/orderFixture';
 import type { StoreRun } from '../../types/api';
 import type { Order } from '../../types/api';
+import { interpolate } from '../../lib/i18n';
 import {
   countByFilter,
   laneOf,
@@ -15,6 +16,8 @@ import {
   visibleActionErrors,
   splitPreorders,
   alertOrders,
+  tileLines,
+  orderAge,
 } from './staffBoardRules';
 
 describe('visibleActionErrors', () => {
@@ -269,5 +272,55 @@ describe('alertOrders (P7-B.5)', () => {
     expect(alertOrders(live, live, true)).toBeNull();
     expect(alertOrders(live, live, false)).toBe(live);
     expect(alertOrders(null, [], false)).toBeNull();
+  });
+});
+
+describe('tileLines', () => {
+  const lines = (...notes: (string | null)[]) => ({
+    items: notes.map((note, n) => ({
+      id: `l${n}`,
+      menuItemId: 'i1',
+      name: `Dish ${n}`,
+      unitPrice: 1,
+      quantity: 1,
+      lineTotal: 1,
+      note,
+    })),
+  });
+
+  it('keeps up to TILE_LINES and counts the rest', () => {
+    expect(tileLines(lines(null, null, null))).toMatchObject({ hidden: 0, hiddenHasExtras: false });
+    const five = tileLines(lines(null, null, null, null, null));
+    expect(five.shown.map((i) => i.id)).toEqual(['l0', 'l1', 'l2']);
+    expect(five.hidden).toBe(2);
+  });
+
+  it('signals a note only when it is on a hidden line', () => {
+    expect(tileLines(lines('x', null, null, null)).hiddenHasExtras).toBe(false);
+    expect(tileLines(lines(null, null, null, 'x')).hiddenHasExtras).toBe(true);
+  });
+
+  it('signals a hidden line made a way of its own (an option such as "no onion"), not only a note', () => {
+    const order: Pick<Order, 'items'> = lines(null, null, null, null);
+    order.items[3] = {
+      ...order.items[3]!,
+      modifiers: [{ optionId: 'o1', groupName: 'Onion', optionName: 'No onion', priceDelta: 0 }],
+    };
+    expect(tileLines(order).hiddenHasExtras).toBe(true);
+  });
+});
+
+describe('orderAge', () => {
+  const now = Date.parse('2026-01-01T10:05:00Z');
+  const at = (status: Order['status']) => ({ status, createdAt: '2026-01-01T10:00:00Z' });
+
+  it('says how long an order in hand has waited', () => {
+    expect(orderAge(at('PREPARING'), now, interpolate)).toBe('5 min ago');
+  });
+
+  it('shows no age for a finished order, or before the board has a clock', () => {
+    expect(orderAge(at('COLLECTED'), now, interpolate)).toBeNull();
+    expect(orderAge(at('CANCELLED'), now, interpolate)).toBeNull();
+    expect(orderAge(at('PLACED'), undefined, interpolate)).toBeNull();
   });
 });

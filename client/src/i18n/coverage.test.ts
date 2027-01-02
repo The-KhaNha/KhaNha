@@ -60,11 +60,12 @@ describe('the Hindi catalog covers every translated text', () => {
 /** Where staff text lives. A new file here must be classified below, or this test names it. */
 const AREAS = [
   /^\/src\/features\/manage\/[^/]+$/,
-  /^\/src\/pages\/(Manage[A-Za-z]*|StaffDashboard)\.tsx$/,
+  /^\/src\/pages\/(Manage[A-Za-z]*|StaffChats|StaffDashboard)\.tsx$/,
   /^\/src\/features\/orders\/(OrderDetailSheet|OrderTimeline|PauseControl|Staff[A-Za-z]*|VerifyPickup|orderStatus|staffBoardRules|useOrders|useOrderAlert|useQrScanner)\.tsx?$/,
   /^\/src\/features\/auth\/RequireMembership\.tsx$/,
   /^\/src\/features\/notifications\/PushAsk\.tsx$/,
   /^\/src\/features\/stock\/[^/]+$/,
+  /^\/src\/features\/whatsapp\/(Chat[A-Za-z]*|chatRules|useChats)\.tsx?$/,
   /^\/src\/features\/reviews\/(manageReviewRules|ReasonSheet|ReviewList|useReviewPages)\.tsx?$/,
 ];
 
@@ -134,11 +135,13 @@ const DONE: string[] = [
   '/src/features/notifications/PushAsk.tsx',
   '/src/features/notifications/usePush.ts',
   '/src/features/orders/OrderDetailSheet.tsx',
+  '/src/features/orders/OrderLine.tsx',
   '/src/features/orders/OrderTimeline.tsx',
   '/src/features/orders/PauseControl.tsx',
   '/src/features/orders/StaffAcceptCountdown.tsx',
   '/src/features/orders/StaffBoard.tsx',
   '/src/features/orders/StaffFilters.tsx',
+  '/src/features/orders/StaffNewOrderNotice.tsx',
   '/src/features/orders/StaffHeader.tsx',
   '/src/features/orders/StaffPrepList.tsx',
   '/src/features/orders/StaffPreorders.tsx',
@@ -153,7 +156,12 @@ const DONE: string[] = [
   '/src/features/stock/StockList.tsx',
   '/src/features/stock/stockRules.ts',
   '/src/features/stock/useStock.ts',
-  '/src/features/whatsapp/WhatsAppInbox.tsx',
+  '/src/features/whatsapp/ChatBubble.tsx',
+  '/src/features/whatsapp/ChatList.tsx',
+  '/src/features/whatsapp/ChatPhoto.tsx',
+  '/src/features/whatsapp/ChatPhotoPicker.tsx',
+  '/src/features/whatsapp/chatRules.ts',
+  '/src/features/whatsapp/ChatThread.tsx',
   '/src/features/whatsapp/useChats.ts',
   '/src/lib/format.ts',
   '/src/pages/Manage.tsx',
@@ -171,6 +179,7 @@ const DONE: string[] = [
   '/src/pages/ManageStore.tsx',
   '/src/pages/ManageTeam.tsx',
   '/src/pages/NotFound.tsx',
+  '/src/pages/StaffChats.tsx',
   '/src/pages/StaffDashboard.tsx',
 ];
 
@@ -192,8 +201,6 @@ const ALLOWED_ENGLISH: Record<string, string> = {
     "a view id (it picks the tab), never shown: the label is t('Orders')",
   '/src/pages/StaffDashboard.tsx|stock':
     "a view id (it picks the tab), never shown: the label is t('Stock')",
-  '/src/pages/StaffDashboard.tsx|whatsapp':
-    "a view id (it picks the tab), never shown: the label is t('WhatsApp')",
   '/src/pages/StaffDashboard.tsx|No board command for ':
     'a developer error that is caught and never shown (the catch shows "Something went wrong.")',
 };

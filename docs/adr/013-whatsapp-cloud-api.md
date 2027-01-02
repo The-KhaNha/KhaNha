@@ -1,8 +1,8 @@
-# ADR-013: WhatsApp on Meta's Cloud API, a number per café held by the platform's business account
+# ADR-013: WhatsApp on Meta's Cloud API, a number per café or the platform's shared number
 
 ## Status
 
-Proposed
+Proposed, amended (2 January 2027: [the shared number](#amendment-2-january-2027-a-shared-khanha-number))
 
 ## Date
 
@@ -82,6 +82,29 @@ local, CI and staging; `WHATSAPP_PROVIDER`, with `fake` refused in production). 
   and the staff inbox cost no template: a staff reply after that is refused (`CHAT_WINDOW_CLOSED`) rather than paid.
   Bot replies are reply buttons, list messages and URL buttons from Meta's interactive types; a tap comes back as the
   row's id, which the bot looks up again for this store and this profile, never trusts.
+
+## Amendment, 2 January 2027: a shared KhaNha number
+
+**Context.** A number per café means a SIM per café, which does not scale past a few cafés, and an unverified business
+portfolio may register only two numbers.
+
+**Decision.** A café has a number of its own, or is on the platform's shared number (P16,
+[plan](../../plans/P16_WHATSAPP_SHARED_NUMBER_AND_CHAT.md#decisions) D1–D6):
+
+- **D1.** The shared number is the platform number (`WHATSAPP_PLATFORM_PHONE_NUMBER_ID`), display name KhaNha; it
+  also sends the login codes.
+- **D2.** An admin puts a café on it (`stores.whatsapp_shared`). A café's own `LIVE` number wins.
+- **D3.** A café's chat link on the shared number types in the café's name and slug, which the bot reads. A message
+  without one is asked "Which café?". The choice is remembered, and the greeting offers **Switch café**.
+- **D4.** The choice is kept in `whatsapp_routes (phone_number_id, wa_id)`, read by `record_whatsapp_event`.
+- **D5.** One thread talks to one café: switching hands a chat the staff have back to the bot.
+- **D6.** A staff reply from the shared number starts with the café's name in bold.
+
+**Consequences.** This replaces "only a `LIVE` number is offered or sends" and "the number written to names the
+store" for the shared number: there the customer's choice names the store. Every café on it shares one quality rating
+and daily limit. A `LINK` code sent to it does not choose a café. Another café's link moves a customer to that café even while one is
+remembered (a QR code starts on its café), as **Switch café** does; either way the first café's staff chat goes back
+to the bot.
 
 ## Links
 

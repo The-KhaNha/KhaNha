@@ -64,6 +64,7 @@ const managedStore = (id: string, over: Partial<ManagedStore> = {}): ManagedStor
   contactPhone: null,
   supportWhatsappNumber: null,
   whatsappNumber: null,
+  whatsappChatUrl: null,
   tagline: '',
   description: '',
   imageUrl: null,

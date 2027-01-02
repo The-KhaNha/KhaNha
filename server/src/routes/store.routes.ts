@@ -253,6 +253,43 @@ storesRouter.get(
   validate(chatThreadQuerySchema, 'query'),
   chat.chatThread,
 );
+storesRouter.get(
+  '/:storeId/chats/:chatId/media/:messageId',
+  requireAuth,
+  requireStore('chat.reply'),
+  chat.getChatMedia,
+);
+// A member's photo for a chat (P16 PR 07): uploaded as a store's photo is, but private; sent by the reply.
+storesRouter.post(
+  '/:storeId/chats/:chatId/photo-uploads',
+  requireAuth,
+  requireStore('chat.reply'),
+  uploadLimiter,
+  validate(createUploadSchema),
+  chat.createChatPhoto,
+);
+// A chat photo's local-mode upload route (P16 PR 07): app.ts's MEDIA_FILE_PATH lifts the JSON limit for it too.
+storesRouter.put(
+  '/:storeId/chats/:chatId/photo-uploads/:uploadId/file',
+  requireAuth,
+  requireStore('chat.reply'),
+  writeLimiter,
+  express.raw({ type: () => true, limit: MEDIA_UPLOAD.maxBytes }),
+  chat.putChatPhoto,
+);
+storesRouter.post(
+  '/:storeId/chats/:chatId/photo-uploads/:uploadId/complete',
+  requireAuth,
+  requireStore('chat.reply'),
+  writeLimiter,
+  chat.completeChatPhotoUpload,
+);
+storesRouter.get(
+  '/:storeId/chats/:chatId/photo-uploads/:uploadId',
+  requireAuth,
+  requireStore('chat.reply'),
+  chat.getChatPhotoUpload,
+);
 storesRouter.post(
   '/:storeId/chats/:chatId/messages',
   requireAuth,
