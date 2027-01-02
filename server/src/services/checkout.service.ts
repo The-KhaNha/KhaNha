@@ -26,7 +26,13 @@ import { saveFirstPhone } from './auth.service';
 import { recordHandoffOrder } from './cartHandoff.service';
 import { isEnabled } from './flags.service';
 import { invalidateMenus } from './menu.service';
-import { confirmPaidOrder, gatewayOf, type PaymentContext } from './payment.service';
+import {
+  confirmPaidOrder,
+  gatewayOf,
+  paysAtCounter,
+  placeCounterOrder,
+  type PaymentContext,
+} from './payment.service';
 import {
   cartEta,
   placementError,
@@ -62,13 +68,18 @@ export async function quoteCheckout(user: AuthUser, input: QuoteInput): Promise<
   });
   if (reads.store.status !== 'ACTIVE') throw notFound('Store not found.');
   const { totalPaise, run } = await priceOrder(reads, input);
-  const [etaMinutes, policy] = await Promise.all([cartEta(reads, input), storePolicy(reads.store)]);
+  const [etaMinutes, policy, payAtCounter] = await Promise.all([
+    cartEta(reads, input),
+    storePolicy(reads.store),
+    paysAtCounter(reads.store.id),
+  ]);
   if (!run)
     return {
       total: paiseToRupees(totalPaise),
       etaMinutes,
       cancellationPolicy: policy,
       preorder: null,
+      payAtCounter,
     };
   // A pre-order's wait is until its pickup: an older client that shows only the ETA shows that.
   const untilPickup = Math.max(
@@ -80,6 +91,7 @@ export async function quoteCheckout(user: AuthUser, input: QuoteInput): Promise<
     etaMinutes: { low: untilPickup, high: untilPickup },
     cancellationPolicy: preorderPolicy(policy, run, reads.store.timezone),
     preorder: preorderOf(run),
+    payAtCounter,
   };
 }
 
@@ -142,15 +154,21 @@ export async function createCheckout(
   input: CreateCheckoutInput,
   ctx: RequestContext,
 ): Promise<Checkout> {
+  // Payments off at this store (flag pay_at_counter, never on production): placed unpaid, no provider needed.
+  const counter = await paysAtCounter(input.storeId);
   // Before any stock is held: with no provider (production until a merchant account is live), 409 PAYMENTS_NOT_ENABLED.
-  const gateway = paymentGateway();
+  const gateway = counter ? undefined : paymentGateway();
+  const provider = () => gateway ?? paymentGateway();
   const reads = await readOrderInputs(user, input);
   const { existing, store, settings, customerName, modifiersOn } = reads;
 
   // A replay: the order this key checked out, and a session for it again while it still waits for payment, through the
   // provider its payment was made with (the default may have been switched since, as staging does between spikes).
   if (existing && existing.store_id === store.id && matchesRequest(existing, input)) {
-    const own = () => (existing.payment ? gatewayOf(existing.payment.provider) : gateway);
+    // A counter checkout whose placing failed after its hold: placed now, while the hold lasts.
+    if (counter && existing.status === 'PENDING_PAYMENT' && !existing.payment)
+      return { ...(await placeAtCounter(existing, ctx)), replayed: true };
+    const own = () => (existing.payment ? gatewayOf(existing.payment.provider) : provider());
     return { ...(await pay(existing, own, user, ctx)), replayed: true };
   }
   // A store that is not trading is not there to the public; the same key for another order is never a replay.
@@ -223,10 +241,21 @@ export async function createCheckout(
     throw idempotencyKeyReused(order.id, order.order_number);
   // Only now, and after the provider accepted: a request refused above or by the provider must not leave its number on
   // the profile.
-  const paying = await pay(order, () => gateway, user, ctx);
+  const paying = counter ? await placeAtCounter(order, ctx) : await pay(order, provider, user, ctx);
   await saveFirstPhone(user, input.customerPhone, ctx);
   if (input.handoffId) await recordHandoffOrder(input.handoffId, order.id, store.id, logger);
   return { ...paying, replayed: false };
+}
+
+/** Payments off: the held checkout placed with no payment (to be paid at the counter), read back as the customer sees it. */
+async function placeAtCounter(
+  order: OrderWithDetails,
+  ctx: RequestContext,
+): Promise<Omit<Checkout, 'replayed'>> {
+  if (new Date(order.hold_expires_at ?? 0).getTime() <= Date.now())
+    throw checkoutExpired(order.id, order.order_number);
+  await placeCounterOrder(order.id, order.store_id, ctx);
+  return { order: await loadOrder(order.id), payment: null };
 }
 
 /**

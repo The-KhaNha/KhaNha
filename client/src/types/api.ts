@@ -960,6 +960,9 @@ export interface CheckoutQuote {
   cancellationPolicy: CancellationPolicy;
   /** For a pre-order cart, the run it would be placed for (P7-B.5); null otherwise. */
   preorder: OrderPreorder | null;
+  /** Payments off at this store (flag `pay_at_counter`, never on production): no payment step, paid at the counter.
+   * Absent from a server before it. */
+  payAtCounter?: boolean;
 }
 
 /** GET /api/config (server ConfigDto). Until it loads, config/fallbacks.json stands in (features/config/useConfig). */
