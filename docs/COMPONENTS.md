@@ -343,7 +343,9 @@ width and height), `round?: boolean = false`. `aria-hidden`.
 ### Icons
 
 Every icon is a named import from `lucide-react`
-(see CLAUDE.md §9); a new custom icon goes in `components/icons/`.
+(see CLAUDE.md §9); a new custom icon goes in `components/icons/`. There, **`GoogleLogo`** (`icons/GoogleLogo.tsx`):
+Google's four-colour "G" for "Continue with Google" (lucide carries no brand marks), filled with the fixed
+`--color-google-*` tokens; `className` sizes it, and it is `aria-hidden`.
 
 ## lib/ hooks and utilities (`client/src/lib/`)
 

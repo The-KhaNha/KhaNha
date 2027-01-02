@@ -38,13 +38,14 @@ roles, so no component names a scheme: text tokens (`ink`, `muted`, `brand-600`,
 texts) turn light, surfaces and tints turn dark, and the paprika, basil and gold fills stay as they are. Four tokens
 exist so a fill never doubles as text:
 
-| Token        | Light     | Dark      | Use                                                           |
-| ------------ | --------- | --------- | ------------------------------------------------------------- |
-| `ink-fill`   | `#1b1410` | `#3a302a` | the cart bar, the active chip, the update banner (white text) |
-| `brand-deep` | `#b72e0e` | `#b72e0e` | a pressed or hovered paprika fill, the hero gradient's end    |
-| `on-gold`    | `#1b1410` | `#1b1410` | text on a gold fill (the Popular badge, the cart count)       |
-| `overlay`    | `#1b1410` | `#000000` | the sheet backdrop                                            |
-| `qr-quiet`   | `#ffffff` | `#ffffff` | a QR code's light modules and quiet zone (admin MFA)          |
+| Token                                                        | Light                                      | Dark      | Use                                                                                             |
+| ------------------------------------------------------------ | ------------------------------------------ | --------- | ----------------------------------------------------------------------------------------------- |
+| `ink-fill`                                                   | `#1b1410`                                  | `#3a302a` | the cart bar, the active chip, the update banner (white text)                                   |
+| `brand-deep`                                                 | `#b72e0e`                                  | `#b72e0e` | a pressed or hovered paprika fill, the hero gradient's end                                      |
+| `on-gold`                                                    | `#1b1410`                                  | `#1b1410` | text on a gold fill (the Popular badge, the cart count)                                         |
+| `overlay`                                                    | `#1b1410`                                  | `#000000` | the sheet backdrop                                                                              |
+| `qr-quiet`                                                   | `#ffffff`                                  | `#ffffff` | a QR code's light modules and quiet zone (admin MFA)                                            |
+| `google-blue`, `google-red`, `google-yellow`, `google-green` | `#4285f4`, `#ea4335`, `#fbbc05`, `#34a853` | the same  | Google's "G" on "Continue with Google" (`icons/GoogleLogo`), its brand colours in either scheme |
 
 `client/src/lib/palette.test.ts` reads both palettes from `index.css` and fails if any text pairing drops below
 4.5:1 or the focus ring or a meaningful icon below 3:1; add a new pairing there when a component introduces one.

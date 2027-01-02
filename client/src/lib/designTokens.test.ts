@@ -94,6 +94,15 @@ describe('design tokens', () => {
     expect(stray, 'use var(--color-*), a --shadow-* token or color-mix() on one').toEqual([]);
   });
 
+  // Google's sign-in branding asks for its G in these exact colours, in either colour scheme.
+  it('the Google G colours are the brand ones and no colour scheme redefines them', () => {
+    const css = readFileSync(`${process.cwd()}/src/index.css`, 'utf8');
+    const defined = [...css.matchAll(/--color-google-(\w+):\s*([^;]+);/g)].map(
+      (m) => `${m[1]} ${m[2]}`,
+    );
+    expect(defined).toEqual(['blue #4285f4', 'red #ea4335', 'yellow #fbbc05', 'green #34a853']);
+  });
+
   // A QR code scans only as dark modules on a light quiet zone; the admin MFA QR on bg-surface was unscannable in dark.
   it('the QR fill is white and no colour scheme redefines it', () => {
     const css = readFileSync(`${process.cwd()}/src/index.css`, 'utf8');

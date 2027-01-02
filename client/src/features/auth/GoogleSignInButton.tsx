@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button } from '../../components/Button';
+import { GoogleLogo } from '../../components/icons/GoogleLogo';
 import { useConfig } from '../config/useConfig';
 import { ApiError } from '../../services/api';
 import { startGoogleSignIn } from '../../services/auth';
@@ -49,6 +50,7 @@ export function GoogleSignInButton({
         size="lg"
         fullWidth
         loading={leaving}
+        iconLeft={<GoogleLogo className="h-5 w-5" />}
         onClick={() => void start()}
       >
         Continue with Google
