@@ -167,11 +167,11 @@ or `fake`, none while `WHATSAPP_PROVIDER=none`).
   `order_confirmed` with the order label, the café and the pickup time ("4:35 PM"; with its day for a pre-order, "25 Dec,
   7:30 PM"); with `acceptance_flow` on, `order.accepted` →
   `order_confirmed` too and `order.rejected` → `order_rejected`; `order.ready` → `order_ready`;
-  `order.cancelled` → `order_cancelled`), a linked and opted-in customer, `notifications_whatsapp` on and a `LIVE`
-  café. The handler checks all of that again (a STOP or an unlink since then sends nothing), skips a notification
+  `order.cancelled` → `order_cancelled`), a linked and opted-in customer, `notifications_whatsapp` on and a café that
+  answers on a number. The handler checks all of that again (a STOP or an unlink since then sends nothing), skips a notification
   older than the push staleness rule, takes a place under `whatsapp_monthly_template_cap` with `claim_whatsapp_send`
   (`CAPPED` sends nothing and logs `info` "WhatsApp monthly cap reached"; `SENT` means a retry after Meta accepted it), and
-  sends the template **from the order's café's number** with a "View order" button that opens the order page.
+  sends the template **from the number the order's café answers on** (its own `LIVE` one, else the shared KhaNha number) with a "View order" button that opens the order page.
   A network error, 429, 5xx or one of Meta's throttling codes is retried with backoff, then dead-lettered; any other
   refusal is dead-lettered at once. Only a confirmed refusal gives its place under the cap back; a retryable failure may
   have been accepted, so it keeps its place, even dead-lettered, until the claim moves to another month or is purged. Templates are in English; Meta must approve each name before a café goes live
@@ -180,17 +180,35 @@ or `fake`, none while `WHATSAPP_PROVIDER=none`).
   to the handler, which reads the row: a chat linked by its number moves to Meta's business-scoped id once a
   message carries one, `LINK <code>` runs `link_whatsapp`, `STOP` clears the opt-in (matched by the id or the
   number), anything else is the bot's (below). The row is marked handled before the reply, so a failed reply is lost, never sent twice.
+  On the shared KhaNha number `record_whatsapp_event` answers `NEEDS_STORE` for a sender with no café chosen (the
+  webhook counts it as stored). The handler runs `LINK` and `STOP` as usual and gives anything else to `pickCafe`
+  (`whatsappPicker.service.ts`): a tap on a café in the current list, or a slug in brackets, saves the route
+  (`whatsapp_routes`) and answers with that café's greeting in the same job; otherwise the event is marked handled and
+  sent "Which café?" (a failed send is lost, logged `warn`). "Switch café" deletes the route. Unused routes are purged
+  with the chats.
   Replies are free-form texts inside the 24-hour window the customer just opened.
   A message waits for the same sender's older unhandled ones (each runs first, oldest first), so a complaint's text
   follows its "Report a problem" tap; only a `STOP` goes on past an older one that fails, and never past a `LINK`
   still unhandled, since that `LINK` says whose updates the `STOP` turns off.
-- **The chat (P7-B.3b/3c).** While `whatsapp_chat` is on for an `ACTIVE` store with a `LIVE` number, the handler
+- **Photos and stickers in (P16 PR 06).** The webhook keeps Meta's media id and type
+  (`whatsapp_events.media_id`, `media_mime`). The turn records an `image` or `sticker` message with `media_status`
+  `PENDING` and, in the same commit, emits `whatsapp.media` (`q_whatsapp`). `whatsappMedia.service.fetchChatMedia`
+  downloads it from Meta at once, since the link lasts minutes (`downloadMedia`: `GET /<media_id>`, then the
+  `fbsbx.com` link with the token; at most `MEDIA_UPLOAD.maxBytes`, 8 MB; a body cut off is retried), reserves a
+  `PENDING` private upload (`media.service.reservePrivateOriginal`), writes the bytes and calls
+  [`store_whatsapp_media`](SCHEMA.md#whatsapp-functions-p7-b3a), which makes the upload `UPLOADED` and emits
+  `media.uploaded`: the [media worker](#media-events) re-encodes it without its metadata. A retryable download failure is
+  retried; on the last attempt, or on a definite refusal (also a type that is not JPEG, PNG or WebP, or an empty
+  file), the message is `FAILED` and logged `warn` "WhatsApp photo not kept". A message no longer `PENDING` is
+  skipped. The picture lasts as long as its message: after `purge_whatsapp_messages` (90 days) nothing shows the
+  upload, and the next `media-sweep` removes it, up to about a day later.
+- **The chat (P7-B.3b/3c).** While `whatsapp_chat` is on for an `ACTIVE` store that answers on a number, the handler
   (`whatsappChat.service.chatTurn`) upserts the chat `(store_id, wa_id)` with `last_inbound_at` (Meta's time for the
   message, `sent_at`, so a webhook Meta delivered late does not reopen the café's window), loads only what this
   message needs (`botNeeds`: the linked profile's orders at this café, one order, the menu), runs the pure
   `domain/whatsappBot.ts`, saves what the turn changed of the chat's mode, state and cart (on "Review and pay", the [cart handoff](API.md#the-cart-handoff) in the same commit) and, in that commit, the
   turn's messages (the customer's and the bot's replies, [SCHEMA.md](SCHEMA.md#whatsapp_messages)), opens a complaint for "Report a problem", then sends the replies in order from
-  the café's number (a failed one stops the rest; logged `warn` "WhatsApp bot reply failed"). A message to a number
+  the number the message came to (a failed one stops the rest; logged `warn` "WhatsApp bot reply failed"). A message to a number
   the café no longer holds (it changed before the worker got there; read from the database, not the cached store) is marked handled and answered by no one. A
   handover is stamped when its turn commits, so the inbox's 24 hours (`hand_back_chats`) start when the staff can see
   it. A complaint from the chat counts against `RATE_LIMIT_COMPLAINT_MAX` per account, in the worker's own memory (as
@@ -314,7 +332,8 @@ instead ([Order deadlines](#order-deadlines)).
 ## Media events
 
 `media.uploaded` (`aggregateId`: the upload; payload `{ key, contentType, byteSize }`) is emitted by
-`complete_media_upload` when an upload's bytes are in storage, and subscribed to `q_media`. `mediaHandler`
+`complete_media_upload` when an upload's bytes are in storage (and by `store_whatsapp_media`, payload `{}`, for a
+chat's picture), and subscribed to `q_media`. `mediaHandler`
 (`jobs/media.ts`) reads the upload row first: anything but `UPLOADED` (or a row that is gone) is acknowledged without
 touching the store, so a redelivery after a completed run costs one row read. Otherwise it reads the original, which it
 treats as untrusted even after `complete` (a presigned form can replace it at the same size for five minutes): `sharp`
@@ -333,9 +352,11 @@ removes a variant first checks that nothing still points at it (the sweep, PR 10
 `sharp` runs with its cache off and one thread, one photo at a time: the production host has 1 GB. The test drives a
 6000×6000 photo through it under a 400 MB peak.
 
-A `PRIVATE` upload (a complaint's photo) becomes one WebP 1200 px wide at `private/<complaint id>/variants/<upload id>.webp`: named
+A `PRIVATE` upload (a complaint's photo, a customer's photo or sticker from a [chat](#whatsapp), or a photo a member uploads to send in one) becomes one WebP at
+most 1200 px wide at `private/<complaint or store id>/variants/<upload id>.webp`: named
 by the upload, so no other upload shares it. It loses its metadata like every other, a phone's location included. The sweep keeps it
-until 90 days after its complaint closed, and takes one never attached after 24 hours, its picture included even when the job died before recording it.
+until 90 days after its complaint closed (a chat's while its
+message exists), and takes one never attached after 24 hours, its picture included even when the job died before recording it.
 
 `media.sweep` (nightly, from the `media-sweep` schedule, actor `SCHEDULER`) goes to the same handler, because only the
 worker can reach the store: `media_sweep_candidates(p_now)` names the uploads to delete, each with the variant keys it
@@ -347,7 +368,7 @@ shutdown; what is left waits for the next night. `p_now` is the event's `occurre
 (tests pass their own). Swept, unless something shows it: an upload `PENDING`, `UPLOADED` or `FAILED` started more than 24 hours earlier, a
 public one `PROCESSED` more than 24 hours earlier, and a private one `PROCESSED` and started more than 24 hours earlier.
 A menu item, an order line or a store shows a processed upload; a complaint shows its photo whatever the status, until 90
-days after it closed. An upload stays while anything shows it, so a photo replaced later is swept the night after the 24 hours run out. A variant key is removed only when
+days after it closed; a chat message shows its photo whatever the status, until the message is purged. An upload stays while anything shows it, so a photo replaced later is swept the night after the 24 hours run out. A variant key is removed only when
 no upload that stays lists it (two uploads of one photo share keys), checked again for each key just before it
 goes, since one of a batch may be kept that night. On S3 the bucket's lifecycle rule (originals
 expire after a day, P8) is the backstop. Log line: `info` "Media swept" with `uploads` and `failed`.
@@ -427,16 +448,16 @@ The rollups are kept for good: a few rows per café per day.
 
 ## Queues and subscriptions
 
-| Queue              | Subscribed to                                                                                                         | Consumer                                                            | Added by                                  |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------- |
-| `q_notifications`  | `order.*`, `complaint.*`, `refund.processed`, `order_window.closed`                                                   | `notifyHandler` (`jobs/notify.ts`)                                  | `20261024181904_outbox.sql`               |
-| `q_payments`       | `payment.webhook_received`, `refund.requested`                                                                        | `paymentsHandler` (`jobs/payments.ts`)                              | `20261220100300_payment_events.sql`       |
-| `q_accounts`       | `account.deleted`, `sessions.sweep_due`                                                                               | `accountsHandler` (`jobs/accounts.ts`)                              | `20261221050350_account_deletion.sql`     |
-| `q_media`          | `media.uploaded`, `media.sweep` (not `media.*`: the handler's own `media.processed` / `media.failed` would come back) | `mediaHandler` (`jobs/media.ts`)                                    | `20261113170333_media_pipeline.sql`       |
-| `q_whatsapp`       | `whatsapp.received`; `create_notification` sends `whatsapp.send` to it directly                                       | `whatsappHandler` (`jobs/whatsapp.ts`)                              | `20261221140000_whatsapp_numbers.sql`     |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------- |
-| `q_reconciliation` | `recon.*`                                                                                                             | `reconcileHandler` (`jobs/reconcile.ts`), in the reconciler process | `20261222091000_reconciliation_queue.sql` |
-| `q_analytics`      | `order.*`, `refund.*`, `review.*`                                                                                     | `analyticsHandler` (`jobs/analytics.ts`)                            | `20261225120200_analytics_rollups.sql`    |
+| Queue              | Subscribed to                                                                                                         | Consumer                                                            | Added by                                                                   |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `q_notifications`  | `order.*`, `complaint.*`, `refund.processed`, `order_window.closed`                                                   | `notifyHandler` (`jobs/notify.ts`)                                  | `20261024181904_outbox.sql`                                                |
+| `q_payments`       | `payment.webhook_received`, `refund.requested`                                                                        | `paymentsHandler` (`jobs/payments.ts`)                              | `20261220100300_payment_events.sql`                                        |
+| `q_accounts`       | `account.deleted`, `sessions.sweep_due`                                                                               | `accountsHandler` (`jobs/accounts.ts`)                              | `20261221050350_account_deletion.sql`                                      |
+| `q_media`          | `media.uploaded`, `media.sweep` (not `media.*`: the handler's own `media.processed` / `media.failed` would come back) | `mediaHandler` (`jobs/media.ts`)                                    | `20261113170333_media_pipeline.sql`                                        |
+| `q_whatsapp`       | `whatsapp.received`, `whatsapp.media`; `create_notification` sends `whatsapp.send` to it directly                     | `whatsappHandler` (`jobs/whatsapp.ts`)                              | `20261221140000_whatsapp_numbers.sql`, `20270102060106_whatsapp_media.sql` |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | -----------------------------------------                                  |
+| `q_reconciliation` | `recon.*`                                                                                                             | `reconcileHandler` (`jobs/reconcile.ts`), in the reconciler process | `20261222091000_reconciliation_queue.sql`                                  |
+| `q_analytics`      | `order.*`, `refund.*`, `review.*`                                                                                     | `analyticsHandler` (`jobs/analytics.ts`)                            | `20261225120200_analytics_rollups.sql`                                     |
 
 A queue is created with its first consumer, never ahead of it, in one migration: `select pgmq.create('q_<name>')`,
 then its `event_subscriptions` rows. A subscription naming a queue that does not exist makes `emit_event` raise, and
@@ -493,7 +514,7 @@ dead-lettered, logged with `invariant: true`. Log lines: [LOGGING.md](LOGGING.md
 | `paymentsHandler`  | `q_payments`       | 2           | 60 s       | 8        | 300 s → 21600 s | `payment.webhook_received`: `handlePaymentEvent`; `refund.requested`: `processRefund` ([Payments](#payments))                                                                                                                                                               |
 | `accountsHandler`  | `q_accounts`       | 1           | 60 s       | 30       | 60 s → 3600 s   | `account.deleted`: `softDeleteAuthUser` ([Account events](#account-events)); a user already soft-deleted is skipped. `sessions.sweep_due`: `end_idle_sessions` with `SESSION_IDLE_DAYS`                                                                                     |
 | `mediaHandler`     | `q_media`          | 1           | 120 s      | 5        | 10 s → 900 s    | the photo's variants ([Media events](#media-events)); `info` "Photo processed", `warn` "Photo refused" with `uploadId` and `failure`                                                                                                                                        |
-| `whatsappHandler`  | `q_whatsapp`       | 4           | 30 s       | 5        | 5 s → 900 s     | `whatsapp.send`: one template message ([WhatsApp](#whatsapp)); `whatsapp.received`: `LINK` or `STOP` from a customer's chat                                                                                                                                                 |
+| `whatsappHandler`  | `q_whatsapp`       | 4           | 30 s       | 5        | 5 s → 900 s     | `whatsapp.send`: one template message ([WhatsApp](#whatsapp)); `whatsapp.received`: `LINK` or `STOP` from a customer's chat; `whatsapp.media`: fetches a customer's photo or sticker from Meta                                                                              |
 | ------------------ | ------------------ | ----------- | ---------- | -------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------                                                                   |
 | `reconcileHandler` | `q_reconciliation` | 1           | 600 s      | 3        | 60 s → 600 s    | `recon.sweep`: `runSweeps`; `recon.settlement`: `reconcileSettlement` ([The reconciler](#the-reconciler))                                                                                                                                                                   |
 

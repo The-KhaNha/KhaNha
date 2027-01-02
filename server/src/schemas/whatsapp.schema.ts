@@ -31,6 +31,8 @@ export const storeWhatsAppSchema = z
     phoneNumberId: phoneNumberId.nullable(),
     number: waNumber.nullable(),
     status: z.enum(WHATSAPP_STATUSES, 'Status must be OFF, PENDING or LIVE.'),
+    /** On the platform's shared KhaNha number (P16, D2); left out, it stays as it is (an older admin client). */
+    shared: z.boolean().optional(),
   })
   .strict()
   .refine((v) => v.status !== 'LIVE' || (v.phoneNumberId !== null && v.number !== null), {
@@ -57,18 +59,32 @@ const handedOverAt = z.iso
   .datetime({ offset: true, message: 'The handover time is not valid.' })
   .optional();
 
-/** POST /api/stores/:storeId/chats/:chatId/messages: a member's reply, sent as WhatsApp text (up to 4096). */
+/** Meta's longest caption on a photo. */
+export const PHOTO_CAPTION_MAX = 1024;
+
+/**
+ * POST /api/stores/:storeId/chats/:chatId/messages: a member's reply, sent as WhatsApp text (up to 4096), or a photo
+ * they uploaded for the chat (`photoUploadId`, P16 PR 07) with `body` as its optional caption (up to 1024).
+ */
 export const chatReplySchema = z
   .object({
-    body: typedText(INBOUND_TEXT_MAX, `Keep it under ${INBOUND_TEXT_MAX} characters.`).refine(
-      (value) => visibleLength(value) > 0,
-      'Write a message first.',
-    ),
+    body: typedText(INBOUND_TEXT_MAX, `Keep it under ${INBOUND_TEXT_MAX} characters.`).default(''),
     // One per draft, kept until it is sent: the same key again never sends the reply twice.
     clientKey: z.uuid('The reply key is not valid.').optional(),
     handedOverAt,
+    photoUploadId: z.uuid('The photo is not valid.').optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!value.photoUploadId && visibleLength(value.body) === 0)
+      ctx.addIssue({ code: 'custom', path: ['body'], message: 'Write a message first.' });
+    if (value.photoUploadId && value.body.length > PHOTO_CAPTION_MAX)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['body'],
+        message: `Keep a photo's caption under ${PHOTO_CAPTION_MAX} characters.`,
+      });
+  });
 export type ChatReplyInput = z.infer<typeof chatReplySchema>;
 
 /** A page of the chat list: the chat's customer time and id (`<ISO time>_<uuid>`), as the last page's nextCursor. */
@@ -117,13 +133,17 @@ export const fakeWhatsAppInboundSchema = z
     text: z.string().min(1).max(INBOUND_TEXT_MAX).optional(),
     /** A tap on one of the bot's buttons or list rows, by its id, in place of a text. */
     replyId: z.string().min(1).max(256).optional(),
+    /** A photo or sticker (P16 PR 06), `text` its caption; the fake provider serves its picture. */
+    media: z.enum(['image', 'sticker']).optional(),
     name: z.string().min(1).max(100).optional(),
     messageId: z.string().min(1).max(256).optional(),
     /** How long ago the customer sent it (Meta's `timestamp`): a delivery Meta made late. Default: now. */
     sentSecondsAgo: z.number().int().min(0).max(LATE_DELIVERY_MAX_SECONDS).optional(),
   })
   .strict()
-  .refine((v) => (v.text === undefined) !== (v.replyId === undefined), {
-    message: 'Send a text or a replyId.',
-  });
+  .refine(
+    (v) =>
+      v.media ? v.replyId === undefined : (v.text === undefined) !== (v.replyId === undefined),
+    { message: 'Send a text, a replyId, or a media with an optional text.' },
+  );
 export type FakeWhatsAppInboundInput = z.infer<typeof fakeWhatsAppInboundSchema>;

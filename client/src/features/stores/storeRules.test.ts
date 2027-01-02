@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StoreSummary } from '../../types/api';
-import { cartHoldsOtherStore, groupByArea } from './storeRules';
+import { cartHoldsOtherStore, foldText, groupByArea, searchStores } from './storeRules';
 
 const s = (id: string, area: string | null) => ({ id, area }) as StoreSummary;
 
@@ -27,5 +27,63 @@ describe('cartHoldsOtherStore', () => {
   it("is false for this store's cart and true for another's", () => {
     expect(cartHoldsOtherStore({ lines, storeId: 'a' }, 'a')).toBe(false);
     expect(cartHoldsOtherStore({ lines, storeId: 'a' }, 'b')).toBe(true);
+  });
+});
+
+describe('searchStores', () => {
+  const row = (name: string, area: string | null, brand: string, tags: string[] = []) =>
+    ({
+      id: name,
+      name,
+      area,
+      brand: { id: brand, name: brand, slug: brand },
+      tags,
+    }) as StoreSummary;
+  const stores = [
+    row('Café Nila', 'North Gate', 'Nila', ['south-indian']),
+    row('Quick Bites', 'Library', 'Campus Foods', ['rolls']),
+    row('Nila Express', null, 'Nila'),
+  ];
+  const labels = new Map([
+    ['south-indian', 'South Indian'],
+    ['rolls', 'Rolls'],
+  ]);
+  const names = (query: string) => searchStores(stores, query, labels).map((m) => m.store.name);
+
+  it('ignores case and accents, however the accent is written', () => {
+    expect(names('CAFE')).toEqual(['Café Nila']);
+    expect(names('cafe\u0301')).toEqual(['Café Nila']);
+    expect(foldText('Crème')).toBe('creme');
+  });
+
+  it('needs every word, in any order and any field, and keeps the list order', () => {
+    expect(names('gate cafe')).toEqual(['Café Nila']);
+    expect(names('nila')).toEqual(['Café Nila', 'Nila Express']);
+    expect(names('nila library')).toEqual([]);
+  });
+
+  it('matches a cuisine label and a brand; only spaces match everything', () => {
+    expect(names('south indian')).toEqual(['Café Nila']);
+    expect(names('campus foods')).toEqual(['Quick Bites']);
+    expect(names('   ')).toHaveLength(3);
+  });
+
+  it('gives merged ranges of the name and area as the text is written', () => {
+    const [match] = searchStores(stores, 'cafe fe north', labels);
+    expect(match!.highlight).toEqual({ name: [[0, 4]], area: [[0, 5]] });
+    const decomposed = [row('Cafe\u0301 X', null, 'b')];
+    const [other] = searchStores(decomposed, 'cafe', labels);
+    expect(decomposed[0]!.name.slice(...other!.highlight.name[0]!)).toBe('Cafe\u0301');
+  });
+
+  it('covers the whole source character when a match ends inside what it folds to', () => {
+    // U+095E folds to two characters (the letter and its nukta).
+    const [match] = searchStores([row('\u095E\u0942\u0921', null, 'b')], '\u092B', labels);
+    expect(match!.highlight.name).toEqual([[0, 1]]);
+  });
+
+  it('highlights against the same folded text the filter matches, final sigma included', () => {
+    const [match] = searchStores([row('ΓΥΡΟΣ', null, 'b')], 'γυρος', labels);
+    expect(match!.highlight.name).toEqual([[0, 5]]);
   });
 });

@@ -12,7 +12,10 @@ import {
   type BotState,
   type BotTurn,
   type CartLine,
+  cafePicker,
+  type PickerCafe,
 } from '../domain/whatsappBot';
+import { answeringNumber } from '../domain/whatsappNumber';
 import { whatsAppSender } from '../integrations/whatsapp';
 import {
   INBOUND_TEXT_MAX,
@@ -23,6 +26,7 @@ import type {
   WhatsAppChatDto,
   WhatsAppChatMessageDto,
   WhatsAppChatPreviewDto,
+  WhatsAppMediaStatus,
   WhatsAppMessageKind,
 } from '../types/api';
 import type { AuthUser, RequestContext } from '../types/auth';
@@ -36,6 +40,8 @@ import {
   IntegrationError,
   notFound,
   replyUnconfirmed,
+  uploadInvalid,
+  validationError,
   whatsappNotAvailable,
 } from '../utils/errors';
 import { LIMITS } from '../schemas/limits';
@@ -45,7 +51,9 @@ import type { StoreWithBrand } from '../utils/serializers';
 import { supabaseAdmin } from '../utils/supabase';
 import { hashHandoffToken, newHandoffToken } from './cartHandoff.service';
 import { orderComplaintOpenedBy, reportOrder } from './complaint.service';
+import { PHOTO_CAPTION_MAX } from '../schemas/whatsapp.schema';
 import { isEnabled } from './flags.service';
+import { getUpload, processedJpeg } from './media.service';
 import { getStoreMenu } from './menu.service';
 import { getOrder, listOrders, pickupTokens } from './order.service';
 import { getOpenFields } from './schedule.service';
@@ -79,6 +87,9 @@ export interface InboundRow {
   sent_at: string | null;
   /** A tapped choice's label (Meta's `title`); null for anything else, or a tap recorded before it was kept. */
   title: string | null;
+  /** A photo's or sticker's Meta media id (PR 06); its caption is `body`. Null for anything else. */
+  media_id: string | null;
+  media_mime: string | null;
 }
 
 /** When the customer wrote: Meta's time, so a delivery Meta made late does not open the café's window. */
@@ -86,15 +97,38 @@ const wroteAt = (row: InboundRow) => row.sent_at ?? row.received_at;
 
 const origin = () => env.CLIENT_ORIGIN[0];
 
-/** The store when its chat is on: ACTIVE, its number LIVE, and `whatsapp_chat` on for it. */
+/** The platform's shared KhaNha number, as the deployment names it (P16). */
+export const platformNumber = () => ({
+  id: env.WHATSAPP_PLATFORM_PHONE_NUMBER_ID,
+  number: env.WHATSAPP_PLATFORM_NUMBER,
+});
+
+/**
+ * The cafés on the shared number now (P16 PR 02): ACTIVE, put there by an admin, with no LIVE number of their own (which
+ * wins, D2), and their chat on. By name.
+ */
+export async function sharedCafes(): Promise<PickerCafe[]> {
+  const { data } = await supabaseAdmin
+    .from('stores')
+    .select('id, name, area, whatsapp_status')
+    .eq('whatsapp_shared', true)
+    .eq('status', 'ACTIVE')
+    .eq('is_template', false)
+    .order('name')
+    .throwOnError();
+  const open = data.filter((s) => s.whatsapp_status !== 'LIVE');
+  const on = await Promise.all(open.map((s) => isEnabled('whatsapp_chat', { storeId: s.id })));
+  return open.filter((_, i) => on[i]).map(({ id, name, area }) => ({ id, name, area }));
+}
+
+/** The store when its chat is on: ACTIVE, answering on a number (its own LIVE one, or the shared one), `whatsapp_chat` on. */
 async function chatStore(storeId: string): Promise<StoreWithBrand | null> {
   // A store that is not there has no chat; a failed read is the caller's error, never an inbox that is off.
   const store = await getStoreById(storeId).catch((err: unknown) => {
     if (err instanceof AppError && err.status === 404) return null;
     throw err;
   });
-  if (!store || store.status !== 'ACTIVE' || store.whatsapp_status !== 'LIVE') return null;
-  if (!store.whatsapp_phone_number_id) return null;
+  if (!store || store.status !== 'ACTIVE' || !answeringNumber(store, platformNumber())) return null;
   return (await isEnabled('whatsapp_chat', { storeId })) ? store : null;
 }
 
@@ -152,6 +186,8 @@ export async function chatTurn(
   row: InboundRow,
   requestId: string | null,
   log: Logger,
+  /** The café was just chosen on the shared number (P16 PR 02): the bot answers with its greeting. */
+  { greet = false }: { greet?: boolean } = {},
 ): Promise<string> {
   const sender = whatsAppSender();
   const store = row.store_id ? await chatStore(row.store_id) : null;
@@ -178,7 +214,13 @@ export async function chatTurn(
     .throwOnError();
   let chatRow: ChatRow = saved;
   let facts = store;
-  const inbound = { text: row.body, tapped: row.type === 'interactive' };
+  // A photo's caption is no command: only what was typed or tapped reaches the bot.
+  const inbound = greet
+    ? { text: 'hi', tapped: false }
+    : {
+        text: row.type === 'text' || row.type === 'interactive' ? row.body : null,
+        tapped: row.type === 'interactive',
+      };
   const keys = [row.wa_id, ...(row.sender_phone ? [row.sender_phone] : [])];
   const reported = new Map<string, string | null>();
   // The worker runs several jobs at once, and the inbox writes too: a turn commits only over the version it read
@@ -188,6 +230,16 @@ export async function chatTurn(
     const customer = await linkedCustomer(keys);
     const { turn, handoffToken } = await answer(facts, chatRow, inbound, customer);
     const { replies, inbox } = await durableEffects(turn, customer, requestId, reported);
+    // "Switch café" (D3, D5): the café is forgotten before the turn commits, as the commit marks the message handled and
+    // a retry would skip it. Forgetting again on a STALE attempt changes nothing.
+    const switching = turn.effects.some((e) => e.type === 'switch');
+    if (switching)
+      await supabaseAdmin
+        .from('whatsapp_routes')
+        .delete()
+        .eq('phone_number_id', row.phone_number_id)
+        .eq('wa_id', row.wa_id)
+        .throwOnError();
     const { data: result } = await supabaseAdmin
       .rpc('apply_chat_turn', {
         p_event_id: row.id,
@@ -208,6 +260,7 @@ export async function chatTurn(
       .throwOnError();
     if (result === 'DONE') return 'repeat';
     if (result === 'APPLIED') {
+      if (switching) replies.push(...cafePicker(await sharedCafes(), 0));
       await sendAll(sender, row.phone_number_id, row.wa_id, replies, log, row.id);
       return turn.chat.mode === 'STAFF' ? 'inbox' : 'bot';
     }
@@ -223,20 +276,19 @@ export async function chatTurn(
     chatRow = fresh;
   }
 }
-
-/** The store's WhatsApp number as the database holds it now: a cached store may predate an admin's change. */
+/** The number the café answers on now (read, not cached): its own LIVE one, or the shared one. */
 async function currentNumber(storeId: string) {
   const { data } = await supabaseAdmin
     .from('stores')
-    .select('whatsapp_phone_number_id')
+    .select('whatsapp_phone_number_id, whatsapp_number, whatsapp_status, whatsapp_shared')
     .eq('id', storeId)
     .single()
     .throwOnError();
-  return data.whatsapp_phone_number_id;
+  return answeringNumber(data, platformNumber())?.id ?? null;
 }
 
 /** Marks a message the bot will not answer (the chat is off for its store) as handled. */
-async function markHandled(eventRowId: string) {
+export async function markHandled(eventRowId: string) {
   await supabaseAdmin
     .from('whatsapp_events')
     .update({ handled_at: new Date().toISOString() })
@@ -289,6 +341,7 @@ async function answer(
       supportNumber: store.support_whatsapp_number,
       inbox: store.whatsapp_inbox_enabled,
       ordering,
+      shared: answeringNumber(store, platformNumber())?.shared ?? false,
     },
     linked: customer !== null,
   };
@@ -332,8 +385,10 @@ function changes(chatRow: ChatRow, turn: BotTurn): Partial<ChatRow> {
 interface TranscriptLine {
   direction: 'IN' | 'OUT';
   body: string;
-  kind: 'text' | 'tap' | 'other';
+  kind: 'text' | 'tap' | 'other' | 'image' | 'sticker';
   fromBot: boolean;
+  /** Meta's id of a photo or sticker: the row starts PENDING and apply_chat_turn queues its download. */
+  mediaId?: string;
 }
 
 /** The text a bot reply shows: its own, an interactive message's body, a contact card's name. */
@@ -360,10 +415,20 @@ function transcript(row: InboundRow, inbox: string[], replies: BotReply[]): Tran
         kind: 'tap',
         fromBot: false,
       });
+    else if (row.media_id && (row.type === 'image' || row.type === 'sticker'))
+      // The picture itself is fetched by the media worker (whatsapp.media); the caption, if any, is the body.
+      lines.push({
+        direction: 'IN',
+        // A body is never empty (1–4096): without a caption it is the kind, as an `other` row's is.
+        body: row.body ?? row.type,
+        kind: row.type,
+        fromBot: false,
+        mediaId: row.media_id,
+      });
     else
       lines.push({
         direction: 'IN',
-        // The WhatsApp type (`image`, `audio`, …): the client names it in the staff's language (photos: PR 06).
+        // The WhatsApp type (`audio`, `video`, …): the client names it in the staff's language.
         body: row.type,
         kind: 'other',
         fromBot: false,
@@ -601,7 +666,28 @@ async function storeChat(storeId: string, chatId: string): Promise<ChatRow> {
   return data;
 }
 
-const toMessageDto = (row: Tables<'whatsapp_messages'>): WhatsAppChatMessageDto => ({
+type MessageRow = Tables<'whatsapp_messages'> & {
+  upload?: { status: Tables<'media_uploads'>['status'] } | null;
+};
+
+/**
+ * Past this, a photo still on its way is not coming: both jobs' retries (q_whatsapp, q_media) end well inside it, and
+ * one dead-lettered leaves nothing to finish it. Platform constant.
+ */
+const MEDIA_WAIT_MS = 60 * 60 * 1000;
+
+/** A photo's state for the thread: fetching, then its upload's; gone (purged, swept), refused or stuck reads FAILED. */
+export function mediaStatus(row: MessageRow, now = Date.now()): WhatsAppMediaStatus | null {
+  if (row.kind !== 'image' && row.kind !== 'sticker') return null;
+  const waiting = now - new Date(row.created_at).getTime() < MEDIA_WAIT_MS;
+  if (row.media_status === 'PENDING') return waiting ? 'PENDING' : 'FAILED';
+  if (row.media_status !== 'STORED' || !row.upload || row.upload.status === 'FAILED')
+    return 'FAILED';
+  if (row.upload.status === 'PROCESSED') return 'READY';
+  return waiting ? 'PENDING' : 'FAILED';
+}
+
+const toMessageDto = (row: MessageRow): WhatsAppChatMessageDto => ({
   id: row.id,
   direction: row.direction as WhatsAppChatMessageDto['direction'],
   body: row.body,
@@ -609,6 +695,7 @@ const toMessageDto = (row: Tables<'whatsapp_messages'>): WhatsAppChatMessageDto 
   pending: row.pending,
   fromBot: row.from_bot,
   kind: row.kind as WhatsAppMessageKind,
+  mediaStatus: mediaStatus(row),
 });
 
 /**
@@ -617,13 +704,11 @@ const toMessageDto = (row: Tables<'whatsapp_messages'>): WhatsAppChatMessageDto 
  */
 export async function chatThread(storeId: string, chatId: string, before?: string) {
   const chat = await storeChat(storeId, chatId);
-  const inbox = await liveInbox(storeId);
-  // A switched-off inbox (or chat) is read by no one, even by a member who kept the chat's link.
-  if (!inbox.chatOn || !inbox.whatsapp_inbox_enabled) throw chatNotInInbox();
+  await assertChatsReadable(storeId);
   const [{ data }, tokens] = await Promise.all([
     supabaseAdmin
       .from('whatsapp_messages')
-      .select()
+      .select('*, upload:media_uploads (status)')
       .eq('chat_id', chat.id)
       .lt('created_at', before ?? 'infinity')
       .order('created_at', { ascending: false })
@@ -632,6 +717,41 @@ export async function chatThread(storeId: string, chatId: string, before?: strin
     orderTokens([chat], storeId),
   ]);
   return { chat: toChatDto(chat, tokens), messages: data.reverse().map(toMessageDto) };
+}
+
+/**
+ * The checks every reply and a photo's upload slot pass (P16 PR 07): the café's number live, the chat with its staff,
+ * still under the handover the member saw (`handedOverAt`), inside WhatsApp's 24-hour window.
+ */
+export async function openChat(
+  storeId: string,
+  chat: ChatRow,
+  handedOverAt: string | undefined,
+  now = Date.now(),
+) {
+  const sender = whatsAppSender();
+  const store = await liveInbox(storeId);
+  const answering = answeringNumber(store, platformNumber());
+  if (!sender || !store.chatOn || !answering) throw whatsappNotAvailable();
+  if (chat.mode !== 'STAFF' || !store.whatsapp_inbox_enabled) throw chatNotInInbox();
+  if (!sameHandover(chat, handedOverAt)) throw chatHandedOverAgain();
+  if (new Date(windowClosesAt(chat)).getTime() <= now) throw chatWindowClosed();
+  // On the shared number every café writes from one name: its replies say whose they are (D6).
+  return {
+    sender,
+    from: answering.id,
+    prefix: answering.shared ? `*${store.name}:* ` : '',
+  };
+}
+
+/** The store's chat, or 404 (another store's, or none). */
+export const storeChatOf = (storeId: string, chatId: string) => storeChat(storeId, chatId);
+
+/** A member's photo upload slot's checks: the chat of this store, open to a reply now. */
+export async function openStoreChat(storeId: string, chatId: string, handedOverAt?: string) {
+  const chat = await storeChat(storeId, chatId);
+  await openChat(storeId, chat, handedOverAt);
+  return chat;
 }
 
 /**
@@ -648,13 +768,17 @@ export async function replyToChat(
   chatId: string,
   body: string,
   userId: string,
-  { clientKey = randomUUID(), handedOverAt }: { clientKey?: string; handedOverAt?: string } = {},
+  {
+    clientKey = randomUUID(),
+    handedOverAt,
+    photoUploadId,
+  }: { clientKey?: string; handedOverAt?: string; photoUploadId?: string } = {},
   now = Date.now(),
 ): Promise<WhatsAppChatMessageDto> {
   const chat = await storeChat(storeId, chatId);
   const { data: earlier } = await supabaseAdmin
     .from('whatsapp_messages')
-    .select()
+    .select('*, upload:media_uploads (status)')
     .eq('chat_id', chat.id)
     .eq('client_key', clientKey)
     .maybeSingle()
@@ -664,34 +788,57 @@ export async function replyToChat(
     if (earlier.pending) throw replyUnconfirmed();
     return toMessageDto(earlier);
   }
-  const sender = whatsAppSender();
-  const store = await liveInbox(storeId);
-  if (
-    !sender ||
-    !store.chatOn ||
-    store.whatsapp_status !== 'LIVE' ||
-    !store.whatsapp_phone_number_id
-  )
-    throw whatsappNotAvailable();
-  if (chat.mode !== 'STAFF' || !store.whatsapp_inbox_enabled) throw chatNotInInbox();
-  if (!sameHandover(chat, handedOverAt)) throw chatHandedOverAgain();
-  if (new Date(windowClosesAt(chat)).getTime() <= now) throw chatWindowClosed();
+  const { sender, from, prefix } = await openChat(storeId, chat, handedOverAt, now);
+  // The café's name goes before the words on the shared number (D6): both must fit WhatsApp's limit (in characters).
+  const limit = photoUploadId ? PHOTO_CAPTION_MAX : INBOUND_TEXT_MAX;
+  if ([...(prefix + body)].length > limit)
+    throw validationError(
+      `Keep it under ${limit - [...prefix].length} characters: your café's name goes first.`,
+      'body',
+    );
+  // A photo (P16 PR 07): the member's own upload for this store, processed, as the JPEG WhatsApp takes. Made before
+  // the reply is reserved, so a photo that is not ready reserves nothing.
+  let photo: Buffer | null = null;
+  if (photoUploadId) {
+    const upload = await getUpload({ staffId: userId, chatStoreId: storeId }, photoUploadId);
+    photo = await processedJpeg(upload);
+    if (!photo)
+      throw uploadInvalid(
+        upload.status === 'FAILED'
+          ? "That photo couldn't be used: choose another."
+          : 'The photo is still being prepared. Try again in a moment.',
+        'state',
+      );
+  }
   const { data: saved, error } = await supabaseAdmin
     .from('whatsapp_messages')
     .insert({
       chat_id: chat.id,
       store_id: storeId,
       direction: 'OUT',
-      body,
+      // A body is never empty: a photo without a caption keeps its kind, as a customer's does.
+      body: photoUploadId ? body || 'image' : body,
       sent_by: userId,
       client_key: clientKey,
       pending: true,
+      ...(photoUploadId && {
+        kind: 'image',
+        media_status: 'STORED',
+        media_upload_id: photoUploadId.toLowerCase(),
+      }),
     })
     .select()
     .single();
   // The same draft sent twice at once: the other request owns the send; this one answers with its reply.
   if (error?.code === '23505')
-    return replyToChat(storeId, chatId, body, userId, { clientKey, handedOverAt }, now);
+    return replyToChat(
+      storeId,
+      chatId,
+      body,
+      userId,
+      { clientKey, handedOverAt, photoUploadId },
+      now,
+    );
   if (error) throw error;
   // Checked again now the reply is reserved: a release and a new handover between the first read and the insert keep
   // it from going out under the new one. One after this point meets a send already under way.
@@ -711,8 +858,33 @@ export async function replyToChat(
     await unreserve();
     throw reserved.mode !== 'STAFF' ? chatNotInInbox() : chatHandedOverAgain();
   }
+  // A photo goes up to Meta first: an upload reaches nobody, so any failure of it frees the draft for another send.
+  let mediaId: string | undefined;
+  if (photo)
+    mediaId = await sender.uploadMedia(from, photo, 'image/jpeg').catch(async (err: unknown) => {
+      await unreserve();
+      throw err;
+    });
+  // The upload took a while: a release or a new handover since keeps the photo from going out under it.
+  if (mediaId) {
+    const still = await storeChat(storeId, chatId).catch(async (err: unknown) => {
+      await unreserve();
+      throw err;
+    });
+    if (still.mode !== 'STAFF' || !sameHandover(still, handedOverAt)) {
+      await unreserve();
+      throw still.mode !== 'STAFF' ? chatNotInInbox() : chatHandedOverAgain();
+    }
+  }
   try {
-    await sender.sendText(store.whatsapp_phone_number_id, chat.wa_id, body);
+    if (mediaId)
+      await sender.sendImage(
+        from,
+        chat.wa_id,
+        mediaId,
+        body ? prefix + body : prefix.trim() || undefined,
+      );
+    else await sender.sendText(from, chat.wa_id, prefix + body);
   } catch (err) {
     // A timeout or a lost answer may have reached the customer: the reply stays pending (shown "not confirmed") and
     // its key is never sent again. Only Meta's definite refusal frees the draft for another send.
@@ -726,15 +898,27 @@ export async function replyToChat(
     throw err;
   }
   await confirmReply(saved.id, now);
-  return toMessageDto({ ...saved, pending: false });
+  return toMessageDto({
+    ...saved,
+    pending: false,
+    upload: photoUploadId ? { status: 'PROCESSED' } : null,
+  });
 }
 
 /** The store's inbox as it is now (not the cached store): a send or a read obeys the café's switch at once. */
+/** A switched-off inbox (or chat) is read by no one, even by a member who kept a chat's link: 409 CHAT_NOT_IN_INBOX. */
+export async function assertChatsReadable(storeId: string) {
+  const inbox = await liveInbox(storeId);
+  if (!inbox.chatOn || !inbox.whatsapp_inbox_enabled) throw chatNotInInbox();
+}
+
 async function liveInbox(storeId: string) {
   const [{ data: store }, chatOn] = await Promise.all([
     supabaseAdmin
       .from('stores')
-      .select('whatsapp_phone_number_id, whatsapp_status, whatsapp_inbox_enabled')
+      .select(
+        'name, whatsapp_phone_number_id, whatsapp_number, whatsapp_status, whatsapp_shared, whatsapp_inbox_enabled',
+      )
       .eq('id', storeId)
       .single()
       .throwOnError(),

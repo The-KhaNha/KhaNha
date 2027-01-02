@@ -1381,8 +1381,8 @@ brand template too) → `media.controller` → `media.service`; another store's 
    last; the bucket itself refuses another key, content type or size than declared. With no bucket configured (or one
    unreachable) it is 503 `UPSTREAM_UNAVAILABLE`, and no row is left.
 2. Local mode only (`MEDIA_STORAGE=local`, development): `PUT /stores/:storeId/media/uploads/:uploadId/file` with
-   the raw bytes and the declared `Content-Type` (the start answer's `headers`). This route alone takes a body past
-   the 100 KB JSON limit, up to 8 MB. The bytes must be exactly the declared size (`sizeMismatch`), of the declared
+   the raw bytes and the declared `Content-Type` (the start answer's `headers`). Only this route and its
+   private twins ([complaints](#complaints), [chat photos](#whatsapp)) take a body past the 100 KB JSON limit, up to 8 MB. The bytes must be exactly the declared size (`sizeMismatch`), of the declared
    type (`type`), and start the way that type does (`content`, the magic bytes); a key is written once, so a second PUT, or one for a
    finished upload, is `state`. A body declared past 8 MB is 413 before it is read; `writeLimiter` applies. All
    400 `UPLOAD_INVALID`, nothing written. 204. In S3 mode it is 404.
@@ -2203,8 +2203,9 @@ provider would (the signature uses `FAKE_GATEWAY_SECRET`, [DEPLOYMENT.md](DEPLOY
 ### WhatsApp
 
 P7-B.3a, [ADR-013](adr/013-whatsapp-cloud-api.md). Each café can have its own WhatsApp number, held by the
-platform's Meta business account. A customer links their chat once, and from then on order updates reach them as
-WhatsApp template messages from the café's number ([JOBS.md](JOBS.md#whatsapp)). Code: `webhooks.routes.ts`,
+platform's Meta business account, or be on the platform's shared KhaNha number (P16). A café answers on its own `LIVE`
+number, else on the shared one when an admin put it there, else on none. A customer links their chat once, and from then on order updates reach them as
+WhatsApp template messages from the number the café answers on ([JOBS.md](JOBS.md#whatsapp)). Code: `webhooks.routes.ts`,
 `fakeWhatsApp.routes.ts`, `me.routes.ts` and `admin.routes.ts` →
 `whatsapp.controller` → `whatsapp.service`; the provider sits behind the `WhatsAppSender` port in
 `server/src/integrations/whatsapp/`.
@@ -2219,7 +2220,8 @@ token. While `WHATSAPP_PROVIDER=none` both methods fall through to the ordinary 
   `X-Hub-Signature-256`, an HMAC-SHA256 keyed with `WHATSAPP_APP_SECRET`, in constant time. A missing or wrong
   signature is 401 `UNAUTHORIZED` and stores nothing. A signed call is 200 even when it carries nothing we use, so
   Meta does not retry it. Each message goes through `record_whatsapp_event` once per message id: a repeat is
-  dropped, a message to a number no store has is dropped, and a sender over `RATE_LIMIT_WHATSAPP_INBOUND_MAX` a
+  dropped, a message to a number no store has is dropped (the shared number is not one: a sender with no café chosen
+  is kept and counted in `stored`, and the worker asks which), and a sender over `RATE_LIMIT_WHATSAPP_INBOUND_MAX` a
   window is dropped. The work (linking, STOP) runs on the worker, never in the request. Not counted by the
   per-address flood limit: Meta delivers from a small pool of addresses and backs off for hours after a 429. It has its
   own per-address ceiling instead, `RATE_LIMIT_WHATSAPP_WEBHOOK_MAX` (default 6000 a window), applied before the
@@ -2257,16 +2259,19 @@ Code: `webhooks.routes.ts` (raw body, at most 20 KB) → `authHook.controller.au
 
 **The fake (`POST /api/fake-whatsapp/inbound`, not in production).** Exists only while `WHATSAPP_PROVIDER=fake`
 (production refuses `fake`, so it never exists there), mounted before the client version gate. Body:
-`{ phoneNumberId, from, fromUserId?, name?, text?, replyId?, messageId? }` (one of `text` or `replyId`, a tap on one of the bot's buttons or rows). It builds the body Meta would send, signs it with
+`{ phoneNumberId, from, fromUserId?, name?, text?, replyId?, media?, messageId?, sentSecondsAgo? }`: one of `text` or `replyId` (a
+tap on one of the bot's buttons or rows), or `media` (`image` or `sticker`, with an optional `text` as its caption and
+no `replyId`; the fake provider serves a 1×1 PNG as its picture). It builds the body Meta would send, signs it with
 `WHATSAPP_APP_SECRET` and hands it to the same code as the real webhook; answers
 `{ delivered, received, stored, repeats, unknownNumber, limited }` (`delivered: false` when no secret is set).
 
 **A customer's chat (`/api/me/whatsapp`).** `requireAuth` and `writeLimiter` on all three.
 
 - `POST /me/whatsapp/link-code` `{ storeId }`: 201 `{ link: { url, expiresAt } }`, `no-store`. `url` is
-  `https://wa.me/<the café's number>?text=LINK%20<code>`; the 8-character code is valid 10 minutes, one per
+  `https://wa.me/<the number the café answers on>?text=LINK%20<code>`; the 8-character code is valid 10 minutes, one per
   account (a new one replaces the last), and only its SHA-256 is stored. 409 `WHATSAPP_NOT_AVAILABLE` as above;
-  404 for a store that does not exist or is not `ACTIVE`. Sending `LINK <code>` to any café's number links the chat to the account
+  404 for a store that does not exist or is not `ACTIVE`. A code sent to the shared number links the account but
+  chooses no café. Sending `LINK <code>` to any café's number links the chat to the account
   (`link_whatsapp`): one link covers every café. A wrong, used or expired code gets the same reply; a chat
   already linked to another account (by its id or its number) is refused. A link never marks the profile's phone
   verified, even from the profile's own number (`20261223090200_whatsapp_link_proves_no_phone.sql`): a phone is proved
@@ -2279,15 +2284,16 @@ Code: `webhooks.routes.ts` (raw body, at most 20 KB) → `authHook.controller.au
 **A café's number (admin).** `aal2` like every admin route.
 
 - `GET /admin/stores/whatsapp`: `no-store`, every store as `StoreWhatsAppDto`
-  `{ storeId, storeName, brandName, phoneNumberId, number, status }`.
-- `PATCH /admin/stores/:storeId/whatsapp` `{ phoneNumberId, number, status }` (all three; `status` is `OFF`,
+  `{ storeId, storeName, brandName, phoneNumberId, number, status, shared }`.
+- `PATCH /admin/stores/:storeId/whatsapp` `{ phoneNumberId, number, status, shared? }` (the first three required;
+  `shared`, boolean, puts the café on the KhaNha number and left out stays as it is; `status` is `OFF`,
   `PENDING` or `LIVE`; `LIVE` needs both others; `number` is digits with the country code, spaces and `+`
   dropped): 200 `{ store: StoreWhatsAppDto }`. Audited (`store_whatsapp.changed`); 404 for an unknown store or a
   template; 409 `WHATSAPP_NUMBER_TAKEN`. The public store read cache is invalidated, so `StoreDto.whatsapp`
   follows at once.
 
-**The bot (P7-B.3b/3c).** Not an endpoint: the worker answers every message to a `LIVE` number of an `ACTIVE` store
-while `whatsapp_chat` is on, after `LINK` and `STOP` ([ARCHITECTURE.md](ARCHITECTURE.md#whatsapp-chat),
+**The bot (P7-B.3b/3c).** Not an endpoint: the worker answers every message to the number an `ACTIVE` store answers on
+while `whatsapp_chat` is on (on the shared number, once the customer has chosen the café: [the picker](ARCHITECTURE.md#whatsapp-chat)), after `LINK` and `STOP` ([ARCHITECTURE.md](ARCHITECTURE.md#whatsapp-chat),
 `domain/whatsappBot.ts`). "My orders" and an order's status answer a linked chat only, through `order.service` as that
 profile (no store access), for this café's orders; anything else is "not found". "Report a problem" opens a complaint
 as the customer through `complaint.service.reportOrder` (kind `OTHER`, the actor marked `channel: 'whatsapp'`).
@@ -2297,13 +2303,14 @@ answer `no-store`; another store's chat is 404. A customer's number or WhatsApp 
 named by `customerName` (WhatsApp's profile name) and the order's pickup token.
 
 - `GET /stores/:storeId/chats?before=`: 200 `{ inbox: boolean, chats: WhatsAppChatDto[], nextCursor: string | null }`.
-  `inbox` is false (`chats` empty, `nextCursor` null) unless `whatsapp_chat` is on, the store's number is `LIVE` and
-  `whatsappInboxEnabled`; the board shows its WhatsApp tab only while it is true. Every chat of the store, whatever its
+  `inbox` is false (`chats` empty, `nextCursor` null) unless `whatsapp_chat` is on, the store answers on a number and
+  `whatsappInboxEnabled`; the board shows its WhatsApp link only while it is true. Every chat of the store, whatever its
   `mode`, the customer's latest message first, 100 a page. `nextCursor` (`<ISO time>_<uuid>`) is null on the last page;
   pass it as `before` for the next one. A malformed `before`, or one whose time is not a real time, is 400
   `VALIDATION_ERROR`. The first page also carries the chats the staff have (`mode: STAFF`, up to 100: a chat goes back
   to the bot after 24 hours), so one waiting for an answer never falls past a page of newer bot chats; a later page may list one of them again, so keep one per `id`.
-  `lastMessage.body` is the start of the message (120 characters); a `kind: other` message's body is the WhatsApp type.
+  `lastMessage.body` is the start of the message (120 characters); a `kind: other` message's body is the WhatsApp type, and an `image` or `sticker` one's is its caption, or the kind
+  itself when it has none.
   `WhatsAppChatDto`: `{ id, customerName, orderId, orderToken, mode, lastInboundAt, handedOverAt, windowClosesAt,
 lastMessage }` (client: `WhatsAppChat`); `windowClosesAt` is 24 hours after `lastInboundAt`. `lastMessage` is the
   newest message, `{ body, at, direction, fromBot, kind }`, or null when none is kept (always null in the thread's
@@ -2312,23 +2319,47 @@ lastMessage }` (client: `WhatsAppChat`); `windowClosesAt` is 24 hours after `las
   `{ chat: WhatsAppChatDto, messages: WhatsAppChatMessageDto[] }`, for a chat of any mode: the newest 200, oldest
   first. `before` (an ISO 8601 time, the oldest message shown) gives the 200 older than it; anything else is 400
   `VALIDATION_ERROR`. `WhatsAppChatMessageDto`:
-  `{ id, direction: 'IN' | 'OUT', body, createdAt, pending, fromBot, kind: 'text' | 'tap' | 'other' }`. `tap` is the
-  label of a choice the customer tapped; `other` is a label for a kind not shown ("Photo", "Voice message"). `pending`
+  `{ id, direction: 'IN' | 'OUT', body, createdAt, pending, fromBot, kind: 'text' | 'tap' | 'other' | 'image' | 'sticker',
+mediaStatus }`. `tap` is the
+  label of a choice the customer tapped; `other` is a label for a kind not shown ("Voice message"). `image` and
+  `sticker` are a picture (a customer's, or a photo a member sent), `body` the caption or the kind when there is none; their `mediaStatus` is
+  `PENDING` (being fetched or processed), `READY` (served by the media route below) or `FAILED` (it cannot be shown),
+  and null for every other kind. A caption is never read by the bot as a command. `pending`
   is a staff reply Meta never answered (its send still running, or timed out), which may not have reached the customer
   (the board shows it "Not confirmed"). 409 `CHAT_NOT_IN_INBOX` when the store's `whatsappInboxEnabled` or its
   `whatsapp_chat` flag is off: a switched-off inbox is read by no one.
-- `POST /stores/:storeId/chats/:chatId/messages` `{ body, clientKey?, handedOverAt? }` (`body` 1–4096 characters, not
-  blank; `clientKey` a uuid, one per draft, kept until it is sent; `handedOverAt` the chat's `handedOverAt` as the
+- `GET /stores/:storeId/chats/:chatId/media/:messageId`: 200, the photo or sticker's bytes, a member's sent photo included (`image/webp`,
+  `Cache-Control: private, no-store`), never a URL. 404 for a message of another store or chat, or a picture that is not
+  `READY` (still fetching, failed, or removed). 409 `CHAT_NOT_IN_INBOX` while the inbox is off, as the thread.
+  [JOBS.md](JOBS.md#whatsapp) says how it is fetched.
+- **Photos from the café** (P16 PR 07). The steps of a [store's photo](#photo-uploads) (same body, types, sizes, answers
+  and `UPLOAD_INVALID` reasons), but private. The member's own upload only, at this store: anyone else's is 404.
+  - `POST /stores/:storeId/chats/:chatId/photo-uploads` `{ contentType, byteSize }`: 201 `{ uploadId, upload }`.
+    `uploadLimiter`. Refused as a reply would be now (409 `WHATSAPP_NOT_AVAILABLE`, `CHAT_NOT_IN_INBOX`,
+    `CHAT_WINDOW_CLOSED`); another store's chat is 404; 503 `UPSTREAM_UNAVAILABLE` when the media store is unreachable.
+  - `PUT /stores/:storeId/chats/:chatId/photo-uploads/:uploadId/file` (local mode only): the raw bytes, up to 8 MB; 204. `writeLimiter`.
+  - `POST /stores/:storeId/chats/:chatId/photo-uploads/:uploadId/complete`: 200 `{ upload: MediaUploadDto }`.
+    `writeLimiter`.
+  - `GET /stores/:storeId/chats/:chatId/photo-uploads/:uploadId`: 200 `{ upload: MediaUploadDto }`, polled until the
+    media worker is done. A private photo has no URL: `url` and any `variants[].url` are empty.
+- `POST /stores/:storeId/chats/:chatId/messages` `{ body?, clientKey?, handedOverAt?, photoUploadId? }` (without
+  `photoUploadId`, `body` is required, 1–4096 characters, not blank; with it, `body` is an optional caption of at most
+  1024 characters, `PHOTO_CAPTION_MAX`, Meta's cap; `clientKey` a uuid, one per draft, kept until it is sent; `handedOverAt` the chat's `handedOverAt` as the
   member last read it, ISO 8601): 201 `{ message: WhatsAppChatMessageDto }`, sent as a text
-  from the café's number. The reply is saved (`pending`) before it is sent and confirmed only by Meta's answer: the
+  from the café's number. With `photoUploadId` (the member's own upload at this store, `PROCESSED`; else 400
+  `UPLOAD_INVALID`, `reason: 'state'`, and nothing is reserved; someone else's is 404) the re-encoded photo is converted
+  to JPEG, uploaded to Meta and sent as an image with the caption: the message is `kind: 'image'`, `mediaStatus: 'READY'`,
+  `body` the caption or `image`. The `clientKey` and unconfirmed rules are the same, with one difference: the photo goes up to Meta first, and a failed upload (even a timeout) frees the draft, since an upload reaches no one; only a send whose answer was lost keeps it unconfirmed. The reply is saved (`pending`) before it is sent and confirmed only by Meta's answer: the
   same `clientKey` again returns a confirmed reply, and while it is still pending is 409 `REPLY_UNCONFIRMED`; it is
   never sent twice. A timeout keeps it pending; only Meta's definite refusal removes it, so the draft can be sent
-  again. `writeLimiter`. 409 `WHATSAPP_NOT_AVAILABLE` when the number is not `LIVE`, the `whatsapp_chat` flag is off
+  again. `writeLimiter`. 409 `WHATSAPP_NOT_AVAILABLE` when the store answers on no number, the `whatsapp_chat` flag is off
   for the store, or `WHATSAPP_PROVIDER=none`; 409 `CHAT_NOT_IN_INBOX` when the
   chat is back with the bot or the store's `whatsappInboxEnabled` is off; 409 `CHAT_HANDED_OVER_AGAIN` when `handedOverAt`
   is given and the customer has handed the chat over again since (no `handedOverAt`: the chat as it is); 409
   `CHAT_WINDOW_CLOSED` once 24 hours have passed since the customer last wrote (by Meta's time for the message, so a
   delivery Meta made late does not reopen it); a provider failure is 503 `UPSTREAM_UNAVAILABLE` with `Retry-After: 5`.
+  From the shared number the customer gets the text, or the photo's caption, after `*<café name>:* `; the stored
+  message has no prefix.
 - `POST /stores/:storeId/chats/:chatId/release` `{ handedOverAt? }` (optional body, as on a reply): 204; the chat goes
   back to the bot and stays listed. Idempotent: a chat the bot already has is left as it is. 409
   `CHAT_HANDED_OVER_AGAIN` when `handedOverAt` is given and the customer has handed the chat over again since: it stays
@@ -2359,8 +2390,8 @@ does not fail the checkout.
 on WhatsApp". 200 `{ linked: true }` when the order came from a handoff, the profile's phone is verified and is the
 number that chat wrote from (`link_whatsapp_from_order`): the chat is linked and updates are on. Otherwise, including
 when another account holds the chat or the one-tap lookup fails (logged), 200 `{ linked: false, link: { url, expiresAt } }`, a new link code as
-[`POST /me/whatsapp/link-code`](#whatsapp) makes. It never verifies a phone. Someone else's order is 404; a store with
-no live number is 409 `WHATSAPP_NOT_AVAILABLE`.
+[`POST /me/whatsapp/link-code`](#whatsapp) makes. It never verifies a phone. Someone else's order is 404; a store that
+answers on no number is 409 `WHATSAPP_NOT_AVAILABLE`.
 
 ## Response DTOs
 
@@ -2426,29 +2457,29 @@ fields of `StoreDto` a store picker needs, `rating` included, and the discovery 
 
 `StoreDto`
 
-| Field                 | Type                                                                                                                                                                                                 |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                  | string (uuid)                                                                                                                                                                                        |
-| `slug`                | string                                                                                                                                                                                               |
-| `name`                | string                                                                                                                                                                                               |
-| `brand`               | `{ id: string, name: string, slug: string }`                                                                                                                                                         |
-| `area`                | string \| null                                                                                                                                                                                       |
-| `address`             | string \| null                                                                                                                                                                                       |
-| `tagline`             | string                                                                                                                                                                                               |
-| `description`         | string                                                                                                                                                                                               |
-| `imageUrl`            | string \| null                                                                                                                                                                                       |
-| `isOpen`              | boolean                                                                                                                                                                                              |
-| `openState`           | `'OPEN' \| 'CLOSING_SOON' \| 'CLOSED' \| 'PAUSED' \| 'UNAVAILABLE'`                                                                                                                                  |
-| `nextChangeAt`        | string (ISO 8601) \| null                                                                                                                                                                            |
-| `openLabel`           | string \| null                                                                                                                                                                                       |
-| `prepTimeMinMinutes`  | number (the same as `etaMinutes.low`, kept for older clients)                                                                                                                                        |
-| `prepTimeMaxMinutes`  | number (the same as `etaMinutes.high`, kept for older clients)                                                                                                                                       |
-| `etaMinutes`          | `{ low: number, high: number }`: the wait now for one typical item, queue included (P6 PR 1, [CONFIGURATION.md](CONFIGURATION.md#store-settings)); `high` is what an order would be promised         |
-| `whatsapp`            | `{ number: string } \| null`: the café's WhatsApp number while it is `LIVE`, else `null` (P7-B.3a)                                                                                                   |
-| `cancellationPolicy`  | `CancellationPolicyDto`                                                                                                                                                                              |
-| `pickupWindowMinutes` | number: minutes a `READY` order waits at the counter before it expires (P5.9); the checkout's "collect within"                                                                                       |
-| `allowOrderNotes`     | boolean: whether the café takes a note with an order; a pre-order also needs its window to allow one                                                                                                 |
-| `rating`              | `{ value: number, count: number }` \| null: the café's stars from published reviews (P7.5, [Rating](#get-stores-storesstoreref-storesstorerefmenu-storesstorerefhours)); null under `ratingMinCount` |
+| Field                 | Type                                                                                                                                                                                                                                                                                          |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                  | string (uuid)                                                                                                                                                                                                                                                                                 |
+| `slug`                | string                                                                                                                                                                                                                                                                                        |
+| `name`                | string                                                                                                                                                                                                                                                                                        |
+| `brand`               | `{ id: string, name: string, slug: string }`                                                                                                                                                                                                                                                  |
+| `area`                | string \| null                                                                                                                                                                                                                                                                                |
+| `address`             | string \| null                                                                                                                                                                                                                                                                                |
+| `tagline`             | string                                                                                                                                                                                                                                                                                        |
+| `description`         | string                                                                                                                                                                                                                                                                                        |
+| `imageUrl`            | string \| null                                                                                                                                                                                                                                                                                |
+| `isOpen`              | boolean                                                                                                                                                                                                                                                                                       |
+| `openState`           | `'OPEN' \| 'CLOSING_SOON' \| 'CLOSED' \| 'PAUSED' \| 'UNAVAILABLE'`                                                                                                                                                                                                                           |
+| `nextChangeAt`        | string (ISO 8601) \| null                                                                                                                                                                                                                                                                     |
+| `openLabel`           | string \| null                                                                                                                                                                                                                                                                                |
+| `prepTimeMinMinutes`  | number (the same as `etaMinutes.low`, kept for older clients)                                                                                                                                                                                                                                 |
+| `prepTimeMaxMinutes`  | number (the same as `etaMinutes.high`, kept for older clients)                                                                                                                                                                                                                                |
+| `etaMinutes`          | `{ low: number, high: number }`: the wait now for one typical item, queue included (P6 PR 1, [CONFIGURATION.md](CONFIGURATION.md#store-settings)); `high` is what an order would be promised                                                                                                  |
+| `whatsapp`            | `{ number: string, chatUrl: string, shared: boolean } \| null`: the number the café answers on (its own `LIVE` one, else the shared KhaNha number, `shared: true`), its chat link (on the shared number `wa.me/<number>?text=<name> (<slug>)`); `null` when it answers on none (P7-B.3a, P16) |
+| `cancellationPolicy`  | `CancellationPolicyDto`                                                                                                                                                                                                                                                                       |
+| `pickupWindowMinutes` | number: minutes a `READY` order waits at the counter before it expires (P5.9); the checkout's "collect within"                                                                                                                                                                                |
+| `allowOrderNotes`     | boolean: whether the café takes a note with an order; a pre-order also needs its window to allow one                                                                                                                                                                                          |
+| `rating`              | `{ value: number, count: number }` \| null: the café's stars from published reviews (P7.5, [Rating](#get-stores-storesstoreref-storesstorerefmenu-storesstorerefhours)); null under `ratingMinCount`                                                                                          |
 
 `CancellationPolicyDto` (P5 PR 04): `{ version, template, summary, rules }`. `version` 0 is the default (`STANDARD`)
 of a store that never saved one; `summary` is the generated sentence; `rules` are every stage's, the two fixed ones
@@ -2481,7 +2512,8 @@ lineage; null for a branch's own item or a template's own). The public menu neve
 `ManagedStoreDto` (a store as its owner and managers see it, any status): `id`, `slug`, `name`, `status` (`DRAFT`,
 `ACTIVE`, `SUSPENDED`, `ARCHIVED`), `isTemplate`, `area`, `address` (both string \| null), `contactPhone` (string \|
 null), `supportWhatsappNumber` (string \| null: the café's own WhatsApp number, P7-B.3b), `whatsappNumber` (string \|
-null: the store's WhatsApp number while it is `LIVE`, for its `wa.me` link and QR code), `tagline`, `description`,
+null: the number the store answers on, its own `LIVE` one or the shared KhaNha number), `whatsappChatUrl` (string \|
+null: its chat link as `StoreDto.whatsapp.chatUrl`, for Manage's link and QR code), `tagline`, `description`,
 `imageUrl` (string \| null), `createdAt`, `tags` (string[]), `location` (`{ lat, lng }` as stored, to five decimals, or
 null) (client: `ManagedStore`).
 
@@ -2750,7 +2782,7 @@ startsAt, endsAt, createdAt }` (`endsAt` null: until it is taken down).
 | 409    | `MENU_FULL`                 | `POST /stores/:storeId/menu-items` (and `…/import`), `POST /brands/:brandId/stores` (a template past the cap) and `POST /brands/:brandId/template/push` (a branch the new copies would pass it): the store already has `MENU_ITEMS_MAX` (500) live items; nothing is created (a push is refused whole); `details: { kind: 'menuFull', max }`                                                                                       |
 | 409    | `FAVOURITES_LIMIT_REACHED`  | `PUT /me/favourite-stores/:storeId`: "My restaurants can hold at most <max> places. Remove one first.", `details: { kind: 'favouritesLimit', max }`; nothing changes                                                                                                                                                                                                                                                               |
 | 409    | `STORE_NOT_READY`           | `POST /stores/:storeId/publish`: no address, no weekly hours or no orderable item; `PUT /stores/:storeId/hours` with `[]` at a published store (`missing: ['hours']`); `details: { kind: 'storeNotReady', missing }`                                                                                                                                                                                                               |
-| 400    | `UPLOAD_INVALID`            | a photo upload refused: the bytes are not the declared type, size or format, the upload is not finished, or it is already done; `details: { kind: 'uploadInvalid', reason }`                                                                                                                                                                                                                                                       |
+| 400    | `UPLOAD_INVALID`            | a photo upload refused: the bytes are not the declared type, size or format, the upload is not finished, or it is already done; `details: { kind: 'uploadInvalid', reason }` A chat reply with a `photoUploadId` that is not processed answers it too (`state`).                                                                                                                                                                   |
 | 409    | `INVALID_STATUS_TRANSITION` | a pre-order batch before its cutoff (`…/order-window-runs/:runId/transition`); the board's commands and `collect` (from `update_order_status`, `collect_order`); `POST /stores/:storeId/publish` and `/unpublish` on a `SUSPENDED` or `ARCHIVED` store (from `set_store_status`); `PATCH /stores/:storeId/order-windows/:windowId/runs/:runId` on a run whose pickup is over (from `change_order_window_run`)                      |
 | 409    | `IDEMPOTENCY_KEY_REUSED`    | `POST /checkout`: the `idempotencyKey` already started a checkout that differs from this request. "Your earlier order #<n> already went through. Place the order again to get what is in your cart now." with `details: { orderId, orderNumber }` (`ReplayedOrderDetails`)                                                                                                                                                         |
 | 400    | `MODIFIER_REQUIRED`         | `POST /checkout`: a required option group was left empty and has no default. "Choose your <group> for <name>.", `details: { kind: 'modifier', menuItemId, name, group }`; nothing is placed                                                                                                                                                                                                                                        |
@@ -2761,12 +2793,12 @@ startsAt, endsAt, createdAt }` (`endsAt` null: until it is taken down).
 | 400    | `ORDER_WINDOW_MIXED`        | `POST /checkout` and `/checkout/quote`: a pre-order's items with anything else                                                                                                                                                                                                                                                                                                                                                     |
 | 409    | `ORDER_WINDOW_FULL`         | `POST /checkout` (from `create_checkout`): the run or one of its items has no places left                                                                                                                                                                                                                                                                                                                                          |
 | 409    | `PRICE_CHANGED`             | `POST /checkout`: an `expectedUnitPrice` is not the item's current price, or (from `create_checkout`) an item's price changed after the API charged for it. "The price of <name> just changed to ₹<price>. Please review your order.", no `details`; nothing is placed                                                                                                                                                             |
-| 409    | `WHATSAPP_NOT_AVAILABLE`    | `POST /me/whatsapp/link-code` and `POST /orders/:id/whatsapp-link` for a store with no `LIVE` number, or while `notifications_whatsapp` is off or `WHATSAPP_PROVIDER=none`: "This café is not on WhatsApp yet.", no `details`                                                                                                                                                                                                      |
+| 409    | `WHATSAPP_NOT_AVAILABLE`    | `POST /me/whatsapp/link-code` and `POST /orders/:id/whatsapp-link` for a store that answers on no number, or while `notifications_whatsapp` is off or `WHATSAPP_PROVIDER=none`: "This café is not on WhatsApp yet.", no `details` Also a chat reply or `POST …/chats/:chatId/photo-uploads` while the café's number cannot send ([WhatsApp](#whatsapp)).                                                                           |
 | 409    | `WHATSAPP_NUMBER_TAKEN`     | `PATCH /admin/stores/:storeId/whatsapp` with a phone number id another store holds; `details: { field: 'phoneNumberId' }`                                                                                                                                                                                                                                                                                                          |
-| 409    | `CHAT_NOT_IN_INBOX`         | `POST /stores/:storeId/chats/:chatId/messages` to a chat the bot has again (handed back, timed out, or the store's inbox switched off): "This chat went back to the bot.", no `details`; nothing is sent                                                                                                                                                                                                                           |
+| 409    | `CHAT_NOT_IN_INBOX`         | `GET /stores/:storeId/chats/:chatId/messages` and `…/media/:messageId` while the store's inbox or `whatsapp_chat` is off; `POST /stores/:storeId/chats/:chatId/messages` to a chat the bot has again (handed back, timed out, or the store's inbox switched off): "This chat went back to the bot.", no `details`; nothing is sent `POST …/chats/:chatId/photo-uploads` answers it too.                                            |
 | 409    | `CHAT_HANDED_OVER_AGAIN`    | `POST /stores/:storeId/chats/:chatId/messages` or `…/release` with a `handedOverAt` older than the chat's: "The customer asked for the café again. Read their new messages first.", no `details`; nothing is sent or released                                                                                                                                                                                                      |
 | 409    | `REPLY_UNCONFIRMED`         | `POST /stores/:storeId/chats/:chatId/messages` with the `clientKey` of a reply still pending (its send running, or timed out with no answer from Meta): "This reply may not have reached the customer. Check the chat before you write it again.", no `details`; nothing is sent                                                                                                                                                   |
-| 409    | `CHAT_WINDOW_CLOSED`        | `POST /stores/:storeId/chats/:chatId/messages` 24 hours or more after the customer last wrote: "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.", no `details`; nothing is sent                                                                                                                                                                                                         |
+| 409    | `CHAT_WINDOW_CLOSED`        | `POST /stores/:storeId/chats/:chatId/messages` 24 hours or more after the customer last wrote: "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.", no `details`; nothing is sent `POST …/chats/:chatId/photo-uploads` too.                                                                                                                                                               |
 | 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also for a store without `real_payments` while checkouts take real money (production with a provider) ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                        |
 | 409    | `POLICY_CHANGED`            | `POST /checkout`: the `policyVersion` is not the store's active one. "The café changed its cancellation policy: <summary> Please check it and pay again.", `details: { kind: 'policyChanged', version, summary }`                                                                                                                                                                                                                  |
 | 409    | `CANCEL_TERMS_CHANGED`      | `POST /orders/:id/cancel`: the refund the customer confirmed (`refundPercent`) is more than the order's terms give now. "The refund for cancelling this order has changed. Check the new amount and try again."                                                                                                                                                                                                                    |

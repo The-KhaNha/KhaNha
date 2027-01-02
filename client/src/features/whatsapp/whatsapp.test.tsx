@@ -63,6 +63,14 @@ describe('WhatsAppAsk', () => {
     expect(services.createWhatsAppLink).toHaveBeenCalledWith('s1');
   });
 
+  it("says who will write: the café's number, or KhaNha's for a café on the shared number (P16)", () => {
+    const { unmount } = render(<WhatsAppAsk storeId="s1" number="919876543210" />);
+    expect(screen.getByText(/from this café’s number/)).toBeInTheDocument();
+    unmount();
+    render(<WhatsAppAsk storeId="s1" number="910000000001" shared />);
+    expect(screen.getByText(/from KhaNha’s WhatsApp number/)).toBeInTheDocument();
+  });
+
   it('on an order from the chat, links in one tap and opens nothing', async () => {
     services.linkWhatsAppFromOrder.mockResolvedValue({ linked: true });
     const refreshProfile = vi.fn(async () => true);
@@ -129,14 +137,20 @@ describe('WhatsAppAsk', () => {
   it('offers a retry when the store lookup fails', async () => {
     fetchStoreByRef
       .mockRejectedValueOnce(new ApiError(500, 'INTERNAL', 'Down'))
-      .mockResolvedValueOnce({ id: 's1', whatsapp: { number: '919876543210' } });
+      .mockResolvedValueOnce({
+        id: 's1',
+        whatsapp: { number: '919876543210', chatUrl: 'https://wa.me/919876543210', shared: false },
+      });
     render(<WhatsAppAsk storeId="s1" />);
     fireEvent.click(await screen.findByRole('button', { name: /try again|retry/i }));
     expect(await screen.findByRole('button', { name: 'Open WhatsApp' })).toBeInTheDocument();
   });
 
   it("reads the store when the page has no number (the order page), and shows nothing for one that isn't live", async () => {
-    fetchStoreByRef.mockResolvedValueOnce({ id: 's1', whatsapp: { number: '919876543210' } });
+    fetchStoreByRef.mockResolvedValueOnce({
+      id: 's1',
+      whatsapp: { number: '919876543210', chatUrl: 'https://wa.me/919876543210', shared: false },
+    });
     render(<WhatsAppAsk storeId="s1" />);
     expect(await screen.findByRole('button', { name: 'Open WhatsApp' })).toBeInTheDocument();
     expect(fetchStoreByRef).toHaveBeenCalledWith('s1');

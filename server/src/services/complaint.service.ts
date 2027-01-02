@@ -222,7 +222,10 @@ export async function createPhotoUpload(
       'Too many photos were started for this complaint today. Try again tomorrow.',
       'state',
     );
-  return media.createUpload(complaint.order.store_id, input, ctx, complaint.id);
+  return media.createUpload(complaint.order.store_id, input, ctx, {
+    folder: complaint.id,
+    filePath: (uploadId) => `/api/complaints/${complaint.id}/photo-uploads/${uploadId}/file`,
+  });
 }
 
 const photoOwner = (userId: string, id: string): media.UploadOwner => {

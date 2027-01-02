@@ -20,6 +20,8 @@ import { useCartStore } from '../cart/cartStore';
 export const REGISTER_DRAFT_KEY = 'khanha_register';
 /** Forgot password's step: the address the code went to, so a reload (the mail app on a phone) keeps the code step. */
 export const FORGOT_DRAFT_KEY = 'khanha_forgot';
+/** The home page's search text (P12), kept for the visit. */
+export const STORE_SEARCH_DRAFT_KEY = 'khanha_store_search';
 
 interface AuthState {
   user: User | null;
@@ -323,6 +325,7 @@ useAuthStore.subscribe((state, previous) => {
   useCheckoutKeyStore.persist.clearStorage();
   clearSessionDraft(REGISTER_DRAFT_KEY);
   clearSessionDraft(FORGOT_DRAFT_KEY);
+  clearSessionDraft(STORE_SEARCH_DRAFT_KEY);
   // The café features were evaluated for the previous person (their role at each store).
   clearSavedFeatures();
   // The staff shell's memory names the stores the previous person works at.

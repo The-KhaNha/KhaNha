@@ -604,6 +604,13 @@ const hi: Record<string, string> = {
   'Loading the photo': 'फ़ोटो लोड हो रही है',
   'Photo of the problem': 'समस्या की फ़ोटो',
   'Photo sent.': 'फ़ोटो भेज दी गई।',
+  '{kind}: not shown here': '{kind}: यहाँ नहीं दिखाया गया',
+  'Open the photo': 'फ़ोटो खोलें',
+  'Photo ready: add a caption if you like, then Send.': 'फ़ोटो तैयार है: चाहें तो कैप्शन लिखें, फिर भेजें।',
+  'The photo to send': 'भेजी जाने वाली फ़ोटो',
+  'Remove the photo': 'फ़ोटो हटाएँ',
+  'A caption can be {max} characters at most.': 'कैप्शन ज़्यादा से ज़्यादा {max} अक्षरों का हो सकता है।',
+  Caption: 'कैप्शन',
   'Add a photo': 'फ़ोटो जोड़ें',
   'Choose another photo': 'दूसरी फ़ोटो चुनें',
   'Past {limit} hours: an admin takes it over.': '{limit} घंटे बीत गए: अब एडमिन इसे संभालेगा।',
@@ -795,7 +802,14 @@ const hi: Record<string, string> = {
   "Messages didn't refresh": 'संदेश ताज़ा नहीं हुए',
   "Can't load the WhatsApp chats": 'व्हाट्सऐप चैट लोड नहीं हो पाईं',
   'WhatsApp ({n})': 'व्हाट्सऐप ({n})',
-  'Opening the chats…': 'चैट खुल रही हैं…',
+  'With you': 'आपके पास',
+  'Bot: {message}': 'बॉट: {message}',
+  'Load earlier': 'पुराने मैसेज दिखाएँ',
+  'New order: open the board': 'नया ऑर्डर: बोर्ड खोलें',
+  "Can't check for new orders": 'नए ऑर्डर जाँचे नहीं जा सके',
+  'New messages': 'नए मैसेज',
+  'Pick a chat to read it': 'पढ़ने के लिए कोई चैट चुनें',
+  'The WhatsApp inbox is off': 'व्हाट्सऐप इनबॉक्स बंद है',
   'WhatsApp customer': 'व्हाट्सऐप ग्राहक',
   'Loading chats': 'चैट लोड हो रही हैं',
   "Chats didn't load": 'चैट लोड नहीं हुईं',
@@ -832,8 +846,8 @@ const hi: Record<string, string> = {
   'Order notes': 'ऑर्डर नोट',
   'On: customers can add a note to an order or a line (“less spicy”). A pre-order also needs its own switch on.':
     'चालू: ग्राहक ऑर्डर या किसी आइटम के साथ नोट लिख सकते हैं (“कम तीखा”)। प्री-ऑर्डर में उसका अपना स्विच भी चालू होना चाहिए।',
-  'On: customers who tap “Message the café” on WhatsApp write to the WhatsApp tab of the board.':
-    'चालू: व्हाट्सऐप पर “कैफ़े को मैसेज करें” दबाने वाले ग्राहक बोर्ड के व्हाट्सऐप टैब में लिखते हैं।',
+  'On: customers who tap “Message the café” on WhatsApp write to the café’s WhatsApp chats, opened from the board.':
+    'चालू: व्हाट्सऐप पर “कैफ़े को मैसेज करें” दबाने वाले ग्राहक कैफ़े की व्हाट्सऐप चैट में लिखते हैं, जो बोर्ड से खुलती हैं।',
   "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.":
     'इस ग्राहक के लिखे 24 घंटे से ज़्यादा हो गए, इसलिए व्हाट्सऐप जवाब नहीं पहुँचाएगा।',
   'This café is not on WhatsApp yet.': 'यह कैफ़े अभी व्हाट्सऐप पर नहीं है।',
@@ -1069,6 +1083,20 @@ const hi: Record<string, string> = {
   'Save expense': 'खर्च सेव करें',
   'Option not found.': 'विकल्प नहीं मिला।',
   'Expense not found.': 'खर्च नहीं मिला।',
+  Cuisine: 'खाने का प्रकार',
+  'Choose up to {count}.': 'ज़्यादा से ज़्यादा {count} चुनें।',
+  'Customers who choose ‘Near you’ see how far you are.':
+    '‘Near you’ चुनने वाले ग्राहक देखते हैं कि आप कितनी दूर हैं।',
+  'Use this device’s location': 'इस डिवाइस की जगह लें',
+  Latitude: 'अक्षांश (latitude)',
+  Longitude: 'देशांतर (longitude)',
+  'Remove location': 'जगह हटाएँ',
+  'Location is blocked for this site. Allow it in your browser, or type the numbers.':
+    'इस साइट के लिए लोकेशन बंद है। ब्राउज़र में इजाज़त दें, या अंक खुद लिखें।',
+  'We couldn’t find where you are. Try again, or type the numbers.':
+    'आपकी जगह पता नहीं चली। फिर कोशिश करें, या अंक खुद लिखें।',
+  'Enter both numbers: latitude from -90 to 90, longitude from -180 to 180.':
+    'दोनों अंक लिखें: अक्षांश -90 से 90, देशांतर -180 से 180।',
 };
 
 export default hi;

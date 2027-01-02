@@ -176,6 +176,9 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
     },
   },
   { pattern: '/staff/:storeSlug', config: { ...fullScreen, title: tr('Staff board') } },
+  // The chats page bounds its own panes to the screen's height, so it draws its own header.
+  { pattern: '/staff/:storeSlug/chats', config: { ...fullScreen, title: tr('WhatsApp') } },
+  { pattern: '/staff/:storeSlug/chats/:chatId', config: { ...fullScreen, title: tr('WhatsApp') } },
 ];
 
 const NOT_FOUND_SHELL: ShellConfig = {

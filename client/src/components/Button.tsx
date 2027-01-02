@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 import { Link, type LinkProps } from 'react-router-dom';
 import { LoaderCircle } from 'lucide-react';
 import { cn } from '../lib/cn';
@@ -69,6 +69,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, St
   loading?: boolean;
   iconLeft?: ReactNode;
   iconRight?: ReactNode;
+  /** For a caller that moves focus to the button (React 19 passes it as a prop). */
+  ref?: Ref<HTMLButtonElement>;
 }
 
 export function Button({

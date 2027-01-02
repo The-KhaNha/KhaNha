@@ -5,6 +5,7 @@ import { useResource } from '../../lib/useResource';
 import { ApiError } from '../../services/api';
 import { completeComplaintPhoto, startComplaintPhoto } from '../../services/complaints';
 import { completeUpload, fetchUpload, sendPhoto, startUpload } from '../../services/media';
+import { completeChatPhoto, fetchChatPhotoUpload, startChatPhoto } from '../../services/whatsapp';
 import type { MediaUpload } from '../../types/api';
 
 /** The longer side a photo is redrawn to before it is sent: plenty for the 900px variant, a fraction of a phone photo. */
@@ -113,7 +114,12 @@ const processingError = (upload: MediaUpload) =>
  * complaint's own routes, with no wait and no URL (`preview` stays the local copy; the complaint's `photo` says when it
  * is READY, and it is read with the session's token).
  */
-export function usePhotoUpload(storeId: string, complaintId?: string) {
+export function usePhotoUpload(
+  storeId: string,
+  complaintId?: string,
+  /** A staff photo for this chat (P16 PR 07): private, polled like a store's photo, previewed from the device. */
+  chatId?: string,
+) {
   const { polling } = useConfig();
   const [state, setState] = useState<PhotoUploadState>(IDLE);
   // The completed upload the worker is processing, and when to stop waiting for it.
@@ -124,15 +130,21 @@ export function usePhotoUpload(storeId: string, complaintId?: string) {
   const attached = useRef<string | null>(null);
   const localPreview = useRef<string | null>(null);
 
-  const processing = useResource(() => fetchUpload(storeId, waiting?.id ?? ''), {
-    key: `media-upload:${waiting?.id ?? ''}`,
-    enabled: waiting !== null,
-    // Until the worker is done, or the wait has run out (the poll after the deadline is the last).
-    pollInterval: (upload) =>
-      upload.status === 'UPLOADED' && Date.now() <= (waiting?.deadline ?? 0)
-        ? polling.orderMs
-        : null,
-  });
+  const processing = useResource(
+    () =>
+      chatId
+        ? fetchChatPhotoUpload(storeId, chatId, waiting?.id ?? '')
+        : fetchUpload(storeId, waiting?.id ?? ''),
+    {
+      key: `media-upload:${waiting?.id ?? ''}`,
+      enabled: waiting !== null,
+      // Until the worker is done, or the wait has run out (the poll after the deadline is the last).
+      pollInterval: (upload) =>
+        upload.status === 'UPLOADED' && Date.now() <= (waiting?.deadline ?? 0)
+          ? polling.orderMs
+          : null,
+    },
+  );
 
   const dropPreview = () => {
     if (localPreview.current) URL.revokeObjectURL(localPreview.current);
@@ -159,8 +171,14 @@ export function usePhotoUpload(storeId: string, complaintId?: string) {
     });
     if (readError) return failed(readError.message);
     if (!current || current.id !== waiting.id) return state;
+    // A private photo has no URL: the device's own preview stays.
     if (current.status === 'PROCESSED')
-      return { status: 'ready', preview: current.url, uploadId: current.id, error: null };
+      return {
+        status: 'ready',
+        preview: current.url || state.preview,
+        uploadId: current.id,
+        error: null,
+      };
     if (current.status !== 'UPLOADED') return failed(processingError(current));
     if ((updatedAt ?? 0) > waiting.deadline)
       return failed(tr('The photo is taking a while to process. Try again in a moment.'));
@@ -198,7 +216,9 @@ export function usePhotoUpload(storeId: string, complaintId?: string) {
         step('sending');
         const { uploadId, upload: target } = complaintId
           ? await startComplaintPhoto(complaintId, photo, signal)
-          : await startUpload(storeId, photo, signal);
+          : chatId
+            ? await startChatPhoto(storeId, chatId, photo, signal)
+            : await startUpload(storeId, photo, signal);
         await sendPhoto(target, photo, signal);
         if (complaintId) {
           attached.current = uploadId;
@@ -207,10 +227,17 @@ export function usePhotoUpload(storeId: string, complaintId?: string) {
           if (!signal.aborted) setState({ status: 'ready', preview, uploadId, error: null });
           return;
         }
-        const completed = await completeUpload(storeId, uploadId, signal);
+        const completed = chatId
+          ? await completeChatPhoto(storeId, chatId, uploadId, signal)
+          : await completeUpload(storeId, uploadId, signal);
         if (signal.aborted) return;
         if (completed.status === 'PROCESSED')
-          return setState({ status: 'ready', preview: completed.url, uploadId, error: null });
+          return setState({
+            status: 'ready',
+            preview: completed.url || preview,
+            uploadId,
+            error: null,
+          });
         if (completed.status !== 'UPLOADED') throw new Error(processingError(completed));
         step('processing');
         setWaiting({ id: uploadId, deadline: Date.now() + PROCESS_WAIT_MS });
@@ -222,7 +249,7 @@ export function usePhotoUpload(storeId: string, complaintId?: string) {
         setState({ status: 'failed', preview, uploadId: null, error: message(err) });
       }
     },
-    [storeId, complaintId],
+    [storeId, complaintId, chatId],
   );
 
   const cancel = useCallback(() => {

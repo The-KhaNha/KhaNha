@@ -3097,6 +3097,7 @@ export type Database = {
           whatsapp_inbox_enabled: boolean;
           whatsapp_number: string | null;
           whatsapp_phone_number_id: string | null;
+          whatsapp_shared: boolean;
           whatsapp_status: string;
         };
         ComputedFields: never;
@@ -3153,6 +3154,7 @@ export type Database = {
           whatsapp_inbox_enabled?: boolean;
           whatsapp_number?: string | null;
           whatsapp_phone_number_id?: string | null;
+          whatsapp_shared?: boolean;
           whatsapp_status?: string;
         };
         Update: {
@@ -3208,6 +3210,7 @@ export type Database = {
           whatsapp_inbox_enabled?: boolean;
           whatsapp_number?: string | null;
           whatsapp_phone_number_id?: string | null;
+          whatsapp_shared?: boolean;
           whatsapp_status?: string;
         };
         Relationships: [
@@ -3296,6 +3299,8 @@ export type Database = {
           body: string | null;
           handled_at: string | null;
           id: string;
+          media_id: string | null;
+          media_mime: string | null;
           message_id: string;
           phone_number_id: string;
           received_at: string;
@@ -3312,6 +3317,8 @@ export type Database = {
           body?: string | null;
           handled_at?: string | null;
           id?: string;
+          media_id?: string | null;
+          media_mime?: string | null;
           message_id: string;
           phone_number_id: string;
           received_at?: string;
@@ -3327,6 +3334,8 @@ export type Database = {
           body?: string | null;
           handled_at?: string | null;
           id?: string;
+          media_id?: string | null;
+          media_mime?: string | null;
           message_id?: string;
           phone_number_id?: string;
           received_at?: string;
@@ -3391,6 +3400,9 @@ export type Database = {
           from_bot: boolean;
           id: string;
           kind: string;
+          media_id: string | null;
+          media_status: string | null;
+          media_upload_id: string | null;
           pending: boolean;
           sent_by: string | null;
           store_id: string;
@@ -3405,6 +3417,9 @@ export type Database = {
           from_bot?: boolean;
           id?: string;
           kind?: string;
+          media_id?: string | null;
+          media_status?: string | null;
+          media_upload_id?: string | null;
           pending?: boolean;
           sent_by?: string | null;
           store_id: string;
@@ -3418,6 +3433,9 @@ export type Database = {
           from_bot?: boolean;
           id?: string;
           kind?: string;
+          media_id?: string | null;
+          media_status?: string | null;
+          media_upload_id?: string | null;
           pending?: boolean;
           sent_by?: string | null;
           store_id?: string;
@@ -3431,6 +3449,13 @@ export type Database = {
             referencedColumns: ['id'];
           },
           {
+            foreignKeyName: 'whatsapp_messages_media_upload_id_fkey';
+            columns: ['media_upload_id'];
+            isOneToOne: false;
+            referencedRelation: 'media_uploads';
+            referencedColumns: ['id'];
+          },
+          {
             foreignKeyName: 'whatsapp_messages_sent_by_fkey';
             columns: ['sent_by'];
             isOneToOne: false;
@@ -3439,6 +3464,36 @@ export type Database = {
           },
           {
             foreignKeyName: 'whatsapp_messages_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      whatsapp_routes: {
+        Row: {
+          phone_number_id: string;
+          store_id: string;
+          updated_at: string;
+          wa_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          phone_number_id: string;
+          store_id: string;
+          updated_at?: string;
+          wa_id: string;
+        };
+        Update: {
+          phone_number_id?: string;
+          store_id?: string;
+          updated_at?: string;
+          wa_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'whatsapp_routes_store_id_fkey';
             columns: ['store_id'];
             isOneToOne: false;
             referencedRelation: 'stores';
@@ -4332,12 +4387,15 @@ export type Database = {
       record_whatsapp_event: {
         Args: {
           p_body: string;
+          p_media_id?: string;
+          p_media_mime?: string;
           p_message_id: string;
           p_phone_number_id: string;
           p_request_id?: string;
           p_sender_name?: string;
           p_sender_phone: string;
           p_sent_at?: string;
+          p_shared_number_id?: string;
           p_title?: string;
           p_type: string;
           p_wa_id: string;
@@ -4572,6 +4630,18 @@ export type Database = {
         }[];
       };
       store_publish_missing: { Args: { p_store_id: string }; Returns: string[] };
+      store_whatsapp_media: {
+        Args: {
+          p_actor?: Json;
+          p_byte_size: number;
+          p_content_type: string;
+          p_message_id: string;
+          p_original_key: string;
+          p_request_id?: string;
+          p_upload_id: string;
+        };
+        Returns: boolean;
+      };
       submit_review: {
         Args: {
           p_actor?: Json;

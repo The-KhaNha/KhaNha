@@ -240,6 +240,17 @@ const envSchema = z
       )
       .optional(),
     /**
+     * The platform number itself, with its country code (P16 PR 03): the KhaNha number's chat links (`wa.me/<it>`)
+     * for cafés on it. Unset: those cafés offer no chat link and their link codes are refused (409).
+     */
+    WHATSAPP_PLATFORM_NUMBER: z
+      .string()
+      .regex(
+        /^\d{10,15}$/,
+        'WHATSAPP_PLATFORM_NUMBER is the number with its country code, digits only.',
+      )
+      .optional(),
+    /**
      * The Send SMS hook's secret as Supabase shows it (`v1,whsec_<base64>`): the key of each call's Standard Webhooks
      * signature (P15 part 07). A secret. Unset locally: the published value supabase/config.toml uses.
      */
@@ -392,6 +403,8 @@ const envSchema = z
     WHATSAPP_PLATFORM_PHONE_NUMBER_ID:
       env.WHATSAPP_PLATFORM_PHONE_NUMBER_ID ??
       (env.APP_ENV === 'local' ? '100000000000001' : undefined),
+    WHATSAPP_PLATFORM_NUMBER:
+      env.WHATSAPP_PLATFORM_NUMBER ?? (env.APP_ENV === 'local' ? '910000000001' : undefined),
     PICKUP_CODE_SECRET: env.PICKUP_CODE_SECRET ?? localDefault(env.APP_ENV, 'PICKUP_CODE_SECRET'),
   }));
 

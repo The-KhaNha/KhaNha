@@ -145,12 +145,18 @@ describe('site settings', () => {
   });
 
   it.each(SETTING_GROUPS)('renders every setting of the $label group', async ({ id, label }) => {
-    admin.fetchSiteSettings.mockResolvedValue(saved);
+    admin.fetchSiteSettings.mockImplementation(
+      () => new Promise((r) => setTimeout(() => r(saved), 30)),
+    );
     renderAt(`/admin/settings/${id}`);
 
     expect(await screen.findByRole('heading', { name: label })).toBeInTheDocument();
+    // The heading is there before the settings load, so wait for each field. The read answers late
+    // on purpose: a check that races the load then fails every run instead of once in a full suite.
     for (const key of groupKeys(id))
-      expect(screen.getByLabelText(SETTING_FIELDS[key].label)).toHaveValue(String(saved[key]));
+      expect(await screen.findByLabelText(SETTING_FIELDS[key].label)).toHaveValue(
+        String(saved[key]),
+      );
     expect(screen.getAllByRole('textbox')).toHaveLength(groupKeys(id).length);
   });
 

@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { apiError, mockApi, seedCart, signIn, watchConsole } from './fixtures';
+import {
+  apiError,
+  mockApi,
+  noHorizontalOverflow,
+  seedCart,
+  signIn,
+  watchConsole,
+} from './fixtures';
 
 // The cart handoff (P7-B PR 26) on mocked answers: the WhatsApp chat's "Review and pay" link opens the cart ready to
 // pay for a guest, the token leaves the address, and Pay after signing in carries the handoff.
@@ -86,4 +93,48 @@ test('at 200% text, the sheet asking to replace another store’s cart keeps its
   await expect(sheet.getByRole('heading', { name: 'Start a new cart?' })).toBeInViewport();
   const box = await sheet.boundingBox();
   expect(box?.y ?? -1).toBeGreaterThanOrEqual(0);
+});
+
+// The café's chats page (P16 PR 05): the list, switching chats, and a closed chat that cannot be answered.
+test('staff open the chats, switch between them, and a closed one takes no reply', async ({
+  page,
+}) => {
+  const problems = watchConsole(page);
+  await mockApi(page);
+  await signIn(page, 'STAFF');
+  const hours = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString();
+  const chat = (id: string, customerName: string, windowClosesAt: string) => ({
+    id,
+    customerName,
+    orderId: null,
+    orderToken: null,
+    mode: 'STAFF',
+    lastInboundAt: hours(-1),
+    handedOverAt: hours(-1),
+    windowClosesAt,
+    lastMessage: null,
+  });
+  const chats = [chat('c1', 'Asha', hours(23)), chat('c2', 'Ravi', hours(-1))];
+  await page.route('**/api/stores/s1/chats', (route) =>
+    route.fulfill({ json: { inbox: true, chats, nextCursor: null } }),
+  );
+  await page.route('**/api/stores/s1/chats/*/messages', (route) =>
+    route.fulfill({
+      json: {
+        chat: chats.find((c) => route.request().url().includes(`/${c.id}/`)),
+        messages: [],
+      },
+    }),
+  );
+
+  await page.goto('/staff/cafe/chats');
+  await page.getByRole('link', { name: /Asha/ }).click();
+  await expect(page).toHaveURL(/\/staff\/cafe\/chats\/c1$/);
+  await expect(page.getByLabel('Reply')).toBeEnabled();
+  await page.getByRole('link', { name: 'All chats' }).click();
+  await page.getByRole('link', { name: /Ravi/ }).click();
+  await expect(page.getByText(/WhatsApp will not deliver a reply/)).toBeVisible();
+  await expect(page.getByLabel('Reply')).toBeDisabled();
+  await noHorizontalOverflow(page);
+  expect(problems).toEqual([]);
 });

@@ -12,7 +12,7 @@ import type { LegalDocument } from './types';
 
 export const privacy: LegalDocument = {
   title: 'Privacy policy',
-  effectiveFrom: '2026-12-25',
+  effectiveFrom: '2027-01-02',
   intro: [
     `${APP_TITLE} lets you order food from campus cafés and collect it at the counter. This policy explains what personal data we collect when you use it, why, who we share it with, how long we keep it, and the rights you have under India’s Digital Personal Data Protection Act, 2023 and the rules made under it.`,
     `“We” and “us” means the business that runs ${APP_TITLE}, whose legal name and address are on the Policies and contact page. We decide why and how your personal data is used, which makes us its data fiduciary under the Act.`,
@@ -68,6 +68,7 @@ export const privacy: LegalDocument = {
         {
           list: [
             'The café you order from: your name, the order, its note and the order’s phone number, so it can prepare the order and reach you about it. Café staff see the phone numbers of their own café’s orders only, and each time they open one, that is recorded.',
+            'The café whose WhatsApp number you write to: its staff can read your whole chat with that café, the bot’s answers included, with your WhatsApp profile name but never your number, so they can answer you.',
             'Ratings are meant to be public: where the app shows them, the café and other customers can see your stars, thumbs, tags and comment, so leave personal details out of a comment. A comment containing a word on our list of blocked words is held back and does not count towards any score unless an administrator publishes it.',
             'Our service providers, who handle data only on our instructions and under contract: Supabase (our database and sign-in) and Amazon Web Services (our servers, photo storage and logs); the payment provider that takes your payment and sends any refund; and the email service that delivers your password-reset codes.',
             'Google, only if you choose “Continue with Google”: it confirms who you are and sends us the details listed under “What we collect”; Google’s privacy policy covers what it does when you sign in there.',

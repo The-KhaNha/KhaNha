@@ -5,6 +5,7 @@ import { StaffBoard } from './StaffBoard';
 import { STAFF_FILTERS } from './orderStatus';
 import { OrderDetailSheet } from './OrderDetailSheet';
 import { useOrderAlert } from './useOrderAlert';
+import { alertKnown } from './boardMemory';
 import { fetchStoreOrder, revealCustomerPhone } from '../../services/orders';
 import { ApiError } from '../../services/api';
 
@@ -287,13 +288,14 @@ describe('useOrderAlert', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     localStorage.clear();
+    alertKnown.clear();
     tones.mockClear();
     closed.mockClear();
   });
 
   it('closes its AudioContext once when the board unmounts, and not before', () => {
     vi.stubGlobal('AudioContext', FakeAudio);
-    const { result, unmount } = renderHook(() => useOrderAlert([order(1)]));
+    const { result, unmount } = renderHook(() => useOrderAlert([order(1)], 's1'));
     act(() => result.current.toggle(true));
     expect(closed).not.toHaveBeenCalled();
     unmount();
@@ -302,10 +304,10 @@ describe('useOrderAlert', () => {
 
   it('remembers the switch on this device and starts the audio on the first tap after a reload', () => {
     vi.stubGlobal('AudioContext', FakeAudio);
-    const first = renderHook(() => useOrderAlert([order(1)]));
+    const first = renderHook(() => useOrderAlert([order(1)], 's1'));
     act(() => first.result.current.toggle(true));
     first.unmount();
-    const { result, rerender } = renderHook(({ orders }) => useOrderAlert(orders), {
+    const { result, rerender } = renderHook(({ orders }) => useOrderAlert(orders, 's1'), {
       initialProps: { orders: [order(1)] as Order[] | null },
     });
     expect(result.current.on).toBe(true);
@@ -323,7 +325,7 @@ describe('useOrderAlert', () => {
   it('plays only for a new PLACED order, once, and never before the switch is on or for the first load', () => {
     vi.stubGlobal('AudioContext', FakeAudio);
     const first = [order(1)];
-    const { result, rerender } = renderHook(({ orders }) => useOrderAlert(orders), {
+    const { result, rerender } = renderHook(({ orders }) => useOrderAlert(orders, 's1'), {
       initialProps: { orders: first as Order[] | null },
     });
     rerender({ orders: [...first, order(2)] }); // arrives while the switch is off
@@ -339,14 +341,61 @@ describe('useOrderAlert', () => {
 
   it('starts afresh at another store: the orders already waiting there do not ring', () => {
     vi.stubGlobal('AudioContext', FakeAudio);
-    const { result, rerender } = renderHook(({ orders }) => useOrderAlert(orders), {
-      initialProps: { orders: [order(1)] as Order[] | null },
+    const { result, rerender } = renderHook(({ orders, store }) => useOrderAlert(orders, store), {
+      initialProps: { orders: [order(1)] as Order[] | null, store: 's1' },
     });
     act(() => result.current.toggle(true));
-    const elsewhere = (n: number) => ({ ...order(n), store: { ...order(n).store, id: 'other' } });
-    rerender({ orders: [elsewhere(7), elsewhere(8)] });
+    const waiting = [order(7), order(8)];
+    rerender({ orders: waiting, store: 'other' });
     expect(tones).not.toHaveBeenCalled();
-    rerender({ orders: [elsewhere(7), elsewhere(8), elsewhere(9)] });
+    rerender({ orders: [...waiting, order(9)], store: 'other' });
     expect(tones).toHaveBeenCalledTimes(2);
+  });
+
+  it('rings for an order that arrived between two mounts, at once after an earlier tap', () => {
+    vi.stubGlobal('AudioContext', FakeAudio);
+    localStorage.setItem('khanha_board_sound', '1');
+    renderHook(() => useOrderAlert([], 's1')).unmount();
+    Object.defineProperty(navigator, 'userActivation', {
+      value: { hasBeenActive: true, isActive: true },
+      configurable: true,
+    });
+    const { rerender } = renderHook(({ orders }) => useOrderAlert(orders, 's1'), {
+      initialProps: { orders: null as Order[] | null },
+    });
+    rerender({ orders: [order(2)] });
+    expect(tones).toHaveBeenCalledTimes(2);
+    delete (navigator as { userActivation?: unknown }).userActivation;
+  });
+
+  it('waits for a tap once the last one has gone stale, and until the audio really starts', async () => {
+    const resume = vi
+      .fn()
+      .mockReturnValueOnce(new Promise<void>(() => {})) // refused: stays pending
+      .mockResolvedValue(undefined);
+    vi.stubGlobal(
+      'AudioContext',
+      class extends FakeAudio {
+        resume = resume;
+      },
+    );
+    localStorage.setItem('khanha_board_sound', '1');
+    Object.defineProperty(navigator, 'userActivation', {
+      value: { hasBeenActive: true, isActive: false },
+      configurable: true,
+    });
+    renderHook(() => useOrderAlert([], 's1'));
+    expect(resume).not.toHaveBeenCalled();
+    const fire = async (type: string) => {
+      await act(async () => {
+        window.dispatchEvent(new Event(type));
+      });
+    };
+    await fire('pointerdown');
+    await fire('pointerup');
+    expect(resume).toHaveBeenCalledTimes(2);
+    await fire('pointerdown'); // running now: no longer listening
+    expect(resume).toHaveBeenCalledTimes(2);
+    delete (navigator as { userActivation?: unknown }).userActivation;
   });
 });

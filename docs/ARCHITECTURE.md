@@ -1050,8 +1050,8 @@ before it is sent. **Consequences:** a slow or dead push service never slows an 
 dropped rather than shown late; push stays off until VAPID keys exist and the `notifications_push` flag is on. Rules,
 statuses and retry policy: [JOBS.md](JOBS.md#notifications). WhatsApp (P7-B.3a,
 [ADR-013](adr/013-whatsapp-cloud-api.md)) is a third channel on the same path: `create_notification` also queues one
-`whatsapp.send` for a linked, opted-in customer of a café whose number is live, and `whatsappHandler` sends the template
-from that café's number ([JOBS.md](JOBS.md#whatsapp)). Messages in arrive at a signed webhook that only stores them;
+`whatsapp.send` for a linked, opted-in customer, and `whatsappHandler` sends the template from the number the café
+answers on (its own `LIVE` one, else the shared KhaNha number; none, and nothing is sent) ([JOBS.md](JOBS.md#whatsapp)). Messages in arrive at a signed webhook that only stores them;
 the worker acts on them ([WhatsApp chat](#whatsapp-chat)).
 
 ```mermaid
@@ -1082,28 +1082,48 @@ sequenceDiagram
 
 ### WhatsApp chat
 
-P7-B.3b/3c (D11, D12). Every message to a café's number is the bot's, a second front door that never has rules of
+P7-B.3b/3c (D11, D12). Every message to a café's number, or to the shared KhaNha number, is the bot's, a second front door that never has rules of
 its own: it reads the menu the website serves and answers as the linked profile through the website's services.
 The website comes first and keeps coming back: the greeting is the café, its open state and an **Order on the
 website** link button, then three buttons, **Message the café**, **Order here** (`whatsapp_ordering`; **Call** when
-it is off) and **My orders**, then a list with **Call** (when ordering took its button) and **Help**. Typed "menu",
+it is off) and **My orders**, then a list with **Call** (when ordering took its button), **Help** and, on the shared
+number, **Switch café**. Typed "menu",
 "order" or "food" opens the categories when ordering is on (the greeting otherwise; "hi" always greets). Every reply
 about ordering carries the website link.
 
 ```mermaid
 flowchart LR
-  M[message to a café number] --> W[worker: handleInbound]
+  M[message to a café number or the shared one] --> W[worker: handleInbound]
   W -->|LINK / STOP| L[link_whatsapp / opt-out]
-  W -->|anything else| B[botTurn, pure]
+  W -->|anything else, café known| B[botTurn, pure]
+  W -->|shared number, no café| P[pickCafe: slug or tap, else Which café?]
+  P -->|whatsapp_routes saved, greeting| B
+  B -->|Switch café: route deleted| P
   B -->|My orders, Report a problem| S[order.service / complaint.service as the linked profile]
   B -->|Message the café| X{inbox on? own number?}
-  X -->|inbox| I[chat STAFF: the board WhatsApp tab answers]
+  X -->|inbox| I[chat STAFF: the staff chats page answers]
   X -->|own number| N[wa.me link to the café own number]
   B -->|Order here, or typed menu| C[chat cart: items and quantities, no price]
   C -->|Review and pay| H[cart_handoffs: one-time link, cart kept until opened]
   H -->|/cart#handoff=| Web[the website claims it, prices and takes the order]
   Web -->|Get updates on WhatsApp| K[link_whatsapp_from_order or a link code]
 ```
+
+**The shared number (P16, [ADR-013](adr/013-whatsapp-cloud-api.md#amendment-2-january-2027-a-shared-khanha-number)).**
+A café answers on its own `LIVE` number, else on the platform's KhaNha number when an admin put it there
+(`domain/whatsappNumber.ts`). On the shared number `record_whatsapp_event` takes the store from `whatsapp_routes`
+while that café is still on the number, `ACTIVE` and not `LIVE` on its own (a café holding the shared number's own id
+wins only while `LIVE`); otherwise the event has no store. When the worker handles it, `routeNow` reads the route again
+(after the customer's earlier messages, so a photo sent just after another café's link goes to that café), and
+`pickCafe` (`services/whatsappPicker.service.ts`) runs when there is no café, the remembered one no longer answers
+there, or the message's link names another café: a café tapped in the current list, or the slug in brackets that its
+chat link typed in (which also moves a customer who had a café; their staff chat goes back to the bot). Anything else gets "Which café?" (9 a page, then **More cafés**). The list holds the `ACTIVE` cafés
+on the shared number with no `LIVE` number of their own and `whatsapp_chat` on. **Switch café** deletes the route and
+asks again; a chat the staff have goes back to the bot first, since one thread talks to one café at a time. Staff
+replies from the shared number start with `*<café name>:*`, counted within WhatsApp's limits (a reply the name would
+push past them is 400 `VALIDATION_ERROR`). Order updates for a café on the shared number are queued too
+(`create_notification`) and sent from it. A `LINK` code sent there links the account but chooses no
+café.
 
 With the inbox on and an own number the customer chooses; with neither the button is not offered. While the staff
 have a chat the bot only listens for "Back to the menu"; `hand_back_chats` returns a chat left 24 hours. What the
@@ -1113,7 +1133,9 @@ the jobs side is [JOBS.md](JOBS.md#whatsapp), the routes [API.md](API.md#whatsap
 
 **History (P16).** Every turn saves its messages in the turn's own transaction: the customer's (a tap as the label
 they saw) and the bot's replies. The café reads every chat, whatever its mode, and replies only to one handed to it
-([SCHEMA.md](SCHEMA.md#whatsapp_messages)). Kept 90 days. Not kept: `LINK` and `STOP` and their answers, which the
+([SCHEMA.md](SCHEMA.md#whatsapp_messages)). A customer's photo or sticker is fetched after the turn into a private upload
+and shown in the thread ([JOBS.md](JOBS.md#whatsapp)). A member can send a photo too: a private upload,
+re-encoded, then sent as JPEG ([API.md](API.md#whatsapp)). Kept 90 days. Not kept: `LINK` and `STOP` and their answers, which the
 worker handles before the bot's turn. The list's first page also carries the chats the staff have (up to 100; each goes
 back to the bot after 24 hours), so one waiting for an answer never falls past a page of newer bot chats.
 

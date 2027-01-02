@@ -127,7 +127,12 @@ export function AdminPage() {
     <AdminGateContext.Provider value={{ recheck, site, openComplaints }}>
       <div className="pt-4 animate-fade-up lg:grid lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start lg:gap-6">
         {desktop && (
-          <aside className="sticky top-20">
+          <aside
+            aria-label="Admin sections"
+            className="sticky top-20 max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain"
+          >
+            {/* Its own scroll: the rail is taller than a laptop's window, and scrolling the page to reach its lower
+                sections scrolled the open section away too. top-20 (5rem) plus a 1rem gap at the bottom. */}
             <AdminNav variant="rail" />
           </aside>
         )}

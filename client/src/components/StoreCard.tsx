@@ -1,7 +1,8 @@
 import { ArrowRight, ChevronRight, Clock, Star } from 'lucide-react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Store, StoreRating, StoreSummary } from '../types/api';
+import type { Range } from '../features/stores/storeRules';
 import { cn } from '../lib/cn';
 import { formatPrepRange } from '../lib/format';
 import { LCP_IMAGE_PROPS } from '../lib/photo';
@@ -15,8 +16,31 @@ type StoreCardProps = { className?: string } & (
   | { variant?: 'full'; store: Store }
   // `priority`: the first card on a list, whose photo is the page's largest paint (eager, the rest lazy).
   // `to`: where the row goes (default the store's page; `/manage` points it at the store's management).
-  | { variant: 'compact'; store: StoreSummary; priority?: boolean; to?: string }
+  // `tags`: the cuisine labels, on one line. `highlight`: the parts of the name and area a search matched.
+  | {
+      variant: 'compact';
+      store: StoreSummary;
+      priority?: boolean;
+      to?: string;
+      tags?: string[];
+      highlight?: { name: Range[]; area: Range[] };
+    }
 );
+
+/** `text` with the given ranges in `<mark>`. */
+function Marked({ text, ranges = [] }: { text: string; ranges?: Range[] }) {
+  return (
+    <>
+      {ranges.map(([start, end], i) => (
+        <Fragment key={start}>
+          {text.slice(ranges[i - 1]?.[1] ?? 0, start)}
+          <mark className="rounded-sm bg-brand-100 text-ink">{text.slice(start, end)}</mark>
+        </Fragment>
+      ))}
+      {text.slice(ranges.at(-1)?.[1] ?? 0)}
+    </>
+  );
+}
 
 /** "4.3 ★ (120)": nothing while the café has too few ratings. */
 function Rating({ rating, className }: { rating: StoreRating | null; className?: string }) {
@@ -48,6 +72,7 @@ export function StoreCard(props: StoreCardProps) {
   const photo = src === broken ? null : src;
   if (props.variant === 'compact') {
     const { store, priority = false, className, to = `/s/${store.slug}` } = props;
+    const { tags = [], highlight } = props;
     return (
       <Link
         to={to}
@@ -70,8 +95,17 @@ export function StoreCard(props: StoreCardProps) {
           )}
         </div>
         <div className="min-w-0 flex-1 basis-32">
-          <h3 className="truncate text-base font-extrabold leading-tight">{store.name}</h3>
-          {store.area && <p className="mt-0.5 truncate text-sm text-muted">{store.area}</p>}
+          <h3 className="truncate text-base font-extrabold leading-tight">
+            <Marked text={store.name} ranges={highlight?.name} />
+          </h3>
+          {store.area && (
+            <p className="mt-0.5 truncate text-sm text-muted">
+              <Marked text={store.area} ranges={highlight?.area} />
+            </p>
+          )}
+          {tags.length > 0 && (
+            <p className="mt-0.5 truncate text-caption text-muted">{tags.join(' · ')}</p>
+          )}
           <Rating rating={store.rating} className="mt-0.5" />
           <OpenPill
             state={store.openState}

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { menu, mockApi, seedCart, signIn, store } from './fixtures';
+import { config, menu, mockApi, seedCart, signIn, store, summary } from './fixtures';
 
 test.beforeEach(async ({ page }) => mockApi(page));
 
@@ -30,4 +30,29 @@ test('staff of one store never reach, or ask for, the orders of another', async 
   await page.goto('/staff/bistro');
   await expect(page).not.toHaveURL(/\/staff/);
   expect(asked.filter((p) => p.startsWith('/api/') && p.includes('/orders'))).toEqual([]);
+});
+
+test('search narrows the home page with no request, and still does offline', async ({ page }) => {
+  const names = ['Café Nila', 'Bistro', 'Canteen', 'Dosa Corner', 'Juice Bar', 'Roll House'];
+  const stores = names.map((name, i) => summary({ ...store, id: `s${i}`, slug: `s${i}`, name }));
+  await page.route('**/api/config', (route) =>
+    route.fulfill({ json: { ...config, features: { ...config.features, discovery: true } } }),
+  );
+  await page.route('**/api/stores', (route) => route.fulfill({ json: { stores } }));
+  await page.goto('/');
+  const box = page.getByRole('searchbox', { name: 'Search restaurants' });
+  await expect(box).toBeVisible();
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname.startsWith('/api/')) asked.push(r.url());
+  });
+  await box.pressSequentially('cafe nila');
+  await expect(page.getByRole('heading', { level: 3 })).toHaveText(['Café Nila']);
+  expect(asked).toEqual([]);
+  // A routed request is fulfilled even when offline, so the mocks above would hide one.
+  await page.route('**/api/**', (route) => route.abort());
+  await page.context().setOffline(true);
+  await box.fill('dosa');
+  await expect(page.getByRole('heading', { level: 3 })).toHaveText(['Dosa Corner']);
+  expect(asked).toEqual([]);
 });
