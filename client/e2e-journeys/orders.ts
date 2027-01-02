@@ -1,12 +1,14 @@
 // The order steps the journeys share: a customer's cart and payment through the screens, the store's moves and cleanup
 // through the API. Every order is found by its own id: the accounts are shared by runs on other shards.
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { payWithRazorpayTestMode } from './razorpay';
 import { STORE_SLUG, notCleaned, sendRetrying, type Api } from './support';
 
 export interface JourneyOrder {
   id: string;
   status: string;
+  /** PENDING while unpaid: with staging's pay_at_counter flag on (#434) a placed order is paid at the counter. */
+  paymentStatus: 'PENDING' | 'PAID';
   orderNumber: number;
   store: { id: string };
   preorder: { runId: string } | null;
@@ -58,8 +60,8 @@ async function chooseInSheet(page: Page) {
 }
 
 /**
- * The signed-in customer adds the first dish `addHook` marks, checks out and pays; answers the new order's id once the
- * server has it paid. `onCreated` gets the id as soon as it exists, so a later failure can still clean the order up.
+ * The signed-in customer adds the first dish `addHook` marks, checks out and pays (or, with pay_at_counter on, places it
+ * unpaid); answers the new order's id once the server has it placed. `onCreated` gets the id as soon as it exists, so a later failure can still clean the order up.
  */
 export async function orderAndPay(
   page: Page,
@@ -94,11 +96,11 @@ export async function orderAndPay(
     payment: { session: { mode: string } } | null;
   };
   onCreated(order.id);
-  expect(payment, 'the checkout opened no payment').not.toBeNull();
+  // No payment: the staging-only pay_at_counter flag (#434) placed the order unpaid, to be paid at the counter.
   // A redirect session is the fake provider's page (our API's); the other is Razorpay's popup.
-  if (payment!.session.mode === 'redirect') {
+  if (payment?.session.mode === 'redirect') {
     await page.locator('form[action$="/pay"] button').click();
-  } else {
+  } else if (payment) {
     await payWithRazorpayTestMode(page);
   }
   await expect(page).toHaveURL(new RegExp(`/orders/${order.id}`), { timeout: 90_000 });
@@ -166,6 +168,12 @@ export async function storeClears(staff: Api, storeId: string, orderId: string) 
 export async function customerCancels(page: Page, api: Api, orderId: string) {
   await page.reload();
   const before = await readOrder(api, orderId);
+  if (before.paymentStatus !== 'PAID')
+    test.info().annotations.push({
+      type: 'note',
+      description:
+        'the store pays at the counter (pay_at_counter): a cancel with nothing to refund',
+    });
   const answered = page.waitForResponse(
     (r) =>
       r.request().method() === 'POST' &&

@@ -66,6 +66,23 @@ describe('"Continue with Google"', () => {
     );
   });
 
+  // Google's branding asks for its G on the button; decorative, so the button's name stays the text alone.
+  it('carries the Google G beside its text, hidden from screen readers', () => {
+    features.current = { google_sign_in: true };
+    at('/login', <LoginPage />);
+    const button = screen.getByRole('button', { name: 'Continue with Google' });
+    const logo = button.querySelector('svg');
+    expect(logo).toHaveAttribute('aria-hidden', 'true');
+    expect(
+      [...(logo?.querySelectorAll('path') ?? [])].map((path) => path.getAttribute('fill')),
+    ).toEqual([
+      'var(--color-google-red)',
+      'var(--color-google-blue)',
+      'var(--color-google-yellow)',
+      'var(--color-google-green)',
+    ]);
+  });
+
   it.each([
     ['/login', <LoginPage key="l" />],
     ['/register', <RegisterPage key="r" />],

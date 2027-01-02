@@ -143,6 +143,11 @@
   --color-overlay: #1b1410;
   /* A QR code's light modules and quiet zone: scanners need dark on light, so this stays white in dark mode too. */
   --color-qr-quiet: #ffffff;
+  /* Google's "G" on "Continue with Google": its brand colours, unchanged in dark mode (Google's sign-in branding rules). */
+  --color-google-blue: #4285f4;
+  --color-google-red: #ea4335;
+  --color-google-yellow: #fbbc05;
+  --color-google-green: #34a853;
 
   /* Keyboard focus ring: solid, at least 3:1 against bg and surface (WCAG 2.2 focus appearance). */
   --color-focus: var(--color-brand-600);

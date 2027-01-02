@@ -58,16 +58,24 @@ test('a customer places an order on a phone', async ({ page }) => {
   await expect(page).toHaveURL(/\/checkout/);
   const phone = page.getByLabel('Phone', { exact: true });
   if ((await phone.inputValue()) === '') await phone.fill('98765 43210');
-  await page.getByRole('button', { name: /^Pay · ₹/ }).click();
+  // "Place order" once the quote says the store is paid at the counter (pay_at_counter, #434), else "Pay".
+  await page.getByRole('button', { name: /^(Pay|Place order) · ₹/ }).click();
 
   // The fake provider's page (server/src/routes/fakeGateway.routes.ts), or Razorpay's popup (an iframe checkout.js
   // puts over the checkout, served from a razorpay.com host): whichever the deployment's provider opens.
   const razorpay = page
     .locator('iframe.razorpay-checkout-frame, iframe[src*="razorpay.com"]')
     .first();
-  await expect(razorpay.or(page.getByRole('button', { name: 'Pay', exact: true }))).toBeVisible({
-    timeout: 30_000,
-  });
+  // Or neither: with the staging-only pay_at_counter flag on (#434) the order is placed unpaid and opens at once.
+  const atCounter = page.getByText('To pay at pickup');
+  await expect(
+    razorpay.or(page.getByRole('button', { name: 'Pay', exact: true })).or(atCounter),
+  ).toBeVisible({ timeout: 30_000 });
+  if (await atCounter.isVisible()) {
+    await expect(page).toHaveURL(/\/orders\/[^/]+/);
+    expect(violations, 'CSP violations').toEqual([]);
+    return;
+  }
   if (await razorpay.isVisible()) {
     // Give the popup time to load its own scripts, so a CSP origin it still lacks is reported below.
     await expect(razorpay.contentFrame().locator('body')).toBeVisible({ timeout: 30_000 });
