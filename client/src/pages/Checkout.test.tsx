@@ -231,6 +231,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     return {
       store: {
         allowOrderNotes: true,
+        timezone: 'Asia/Kolkata',
         rating: null,
         id: 's1',
         slug: 'cafe',

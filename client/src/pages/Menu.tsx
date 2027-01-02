@@ -26,6 +26,7 @@ import { LCP_IMAGE_PROPS } from '../lib/photo';
 import { useSharperPhoto } from '../lib/useSharperPhoto';
 import { useImagePainted } from '../lib/useImagePainted';
 import { scrollBehavior } from '../lib/useReducedMotion';
+import { StoreTimeZoneProvider } from '../lib/storeTimeZone';
 
 /** Longest the food photos wait for the cover before loading anyway (a stalled cover must not hide the food). */
 const COVER_MAX_WAIT_MS = 2000;
@@ -154,162 +155,164 @@ export function MenuPage() {
   let groupsBefore = 0;
   return (
     // The storefront header paints at once (it holds the page's largest paint); only the lists below fade in.
-    <AddToCartProvider store={store} rules={menu.rules}>
-      {/* The saved menu stays usable when a refresh fails; say so instead of hiding it (checkout re-checks stock). */}
-      {error && (
-        <ErrorState
-          compact
-          className="mt-4"
-          title="Showing your saved menu"
-          message="We couldn't refresh it just now."
-          retryLabel="Retry"
-          onRetry={retry}
-          unreachable={error.isUnreachable}
-        />
-      )}
-      {/* Storefront header: name + tagline live on the photo so food appears sooner. */}
-      <section className="pt-4">
-        {/* In-flow pills and title, and no overflow clip, so enlarged text makes the cover taller instead of stacking
-            the title under the pills (the photo and scrim carry the rounding). */}
-        <div className="relative flex aspect-[21/9] flex-col justify-between rounded-card bg-surface-2 shadow-card">
-          {coverSrc && coverSrc !== brokenCover && (
-            <img
-              ref={attachCover}
-              src={coverSrc}
-              {...LCP_IMAGE_PROPS}
-              alt=""
-              onError={() => setBrokenCover(coverSrc)}
-              className="absolute inset-0 h-full w-full rounded-card object-cover"
-            />
-          )}
-          <div
-            aria-hidden
-            className="absolute inset-x-0 bottom-0 h-[72%] rounded-b-card store-scrim"
+    <StoreTimeZoneProvider value={store.timezone}>
+      <AddToCartProvider store={store} rules={menu.rules}>
+        {/* The saved menu stays usable when a refresh fails; say so instead of hiding it (checkout re-checks stock). */}
+        {error && (
+          <ErrorState
+            compact
+            className="mt-4"
+            title="Showing your saved menu"
+            message="We couldn't refresh it just now."
+            retryLabel="Retry"
+            onRetry={retry}
+            unreachable={error.isUnreachable}
           />
-          <div className="relative flex flex-wrap items-start justify-between gap-2 p-3">
-            <OpenPill state={store.openState} label={store.openLabel} />
-            <span className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface/92 px-3 text-caption font-semibold text-ink shadow-sm backdrop-blur-md">
-              <Clock className="h-4 w-4 text-brand-600" strokeWidth={2.5} aria-hidden />
-              {formatPrepRange(store.prepTimeMinMinutes, store.prepTimeMaxMinutes)}
-            </span>
-          </div>
-          <div className="relative px-4 pb-4 text-white">
-            <h1 className="text-title font-extrabold leading-[1.15]">{store.name}</h1>
-            <p className="mt-0.5 text-sm font-semibold text-white">{store.tagline}</p>
-          </div>
-        </div>
-      </section>
-
-      {/* Its photos wait for the cover like the menu's (one eager image, and only after the largest paint). */}
-      {menu.banner && (
-        <FoodPhotoGate held={Boolean(store.imageUrl) && !coverPainted}>
-          <StoreBanner slides={menu.banner} onOpenItem={openItem} />
-        </FoodPhotoGate>
-      )}
-
-      {/* Not wrapped in a div on purpose: a sticky element can only travel inside its
-          parent's box, so its parent has to be this full-height page column. */}
-      <CategoryChips
-        sections={sections}
-        activeId={activeId}
-        onSelect={scrollToSection}
-        scrolled={scrolled}
-      />
-
-      {/* Food photos wait until the cover (the page's largest paint) is on screen, so it gets the bandwidth first. */}
-      <FoodPhotoGate held={Boolean(store.imageUrl) && !coverPainted}>
-        <div className="animate-fade-up">
-          {sections.length === 0 && (
-            <EmptyState
-              icon={UtensilsCrossed}
-              title="Nothing on the menu right now."
-              description="The kitchen is updating it. Check back in a little while."
+        )}
+        {/* Storefront header: name + tagline live on the photo so food appears sooner. */}
+        <section className="pt-4">
+          {/* In-flow pills and title, and no overflow clip, so enlarged text makes the cover taller instead of stacking
+            the title under the pills (the photo and scrim carry the rounding). */}
+          <div className="relative flex aspect-[21/9] flex-col justify-between rounded-card bg-surface-2 shadow-card">
+            {coverSrc && coverSrc !== brokenCover && (
+              <img
+                ref={attachCover}
+                src={coverSrc}
+                {...LCP_IMAGE_PROPS}
+                alt=""
+                onError={() => setBrokenCover(coverSrc)}
+                className="absolute inset-0 h-full w-full rounded-card object-cover"
+              />
+            )}
+            <div
+              aria-hidden
+              className="absolute inset-x-0 bottom-0 h-[72%] rounded-b-card store-scrim"
             />
-          )}
-          {usualsSlot &&
-            // The skeleton holds the slot only where Popular can fill it: at a café with no Popular items, a customer
-            // with no usuals (or a failed load) would see it vanish and the menu jump up (the user, 25 Dec).
-            (usualsLoading ? (
-              menu.popular.length > 0 && <PopularRailSkeleton hint />
-            ) : usual.length > 0 ? (
-              <PopularRail
-                id={USUALS_ID}
-                title="Your usuals"
-                icon={History}
-                items={usual}
-                hint={(item) => usualHint(usuals, item.id)}
-                onOpen={setSelected}
+            <div className="relative flex flex-wrap items-start justify-between gap-2 p-3">
+              <OpenPill state={store.openState} label={store.openLabel} />
+              <span className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface/92 px-3 text-caption font-semibold text-ink shadow-sm backdrop-blur-md">
+                <Clock className="h-4 w-4 text-brand-600" strokeWidth={2.5} aria-hidden />
+                {formatPrepRange(store.prepTimeMinMinutes, store.prepTimeMaxMinutes)}
+              </span>
+            </div>
+            <div className="relative px-4 pb-4 text-white">
+              <h1 className="text-title font-extrabold leading-[1.15]">{store.name}</h1>
+              <p className="mt-0.5 text-sm font-semibold text-white">{store.tagline}</p>
+            </div>
+          </div>
+        </section>
+
+        {/* Its photos wait for the cover like the menu's (one eager image, and only after the largest paint). */}
+        {menu.banner && (
+          <FoodPhotoGate held={Boolean(store.imageUrl) && !coverPainted}>
+            <StoreBanner slides={menu.banner} onOpenItem={openItem} />
+          </FoodPhotoGate>
+        )}
+
+        {/* Not wrapped in a div on purpose: a sticky element can only travel inside its
+          parent's box, so its parent has to be this full-height page column. */}
+        <CategoryChips
+          sections={sections}
+          activeId={activeId}
+          onSelect={scrollToSection}
+          scrolled={scrolled}
+        />
+
+        {/* Food photos wait until the cover (the page's largest paint) is on screen, so it gets the bandwidth first. */}
+        <FoodPhotoGate held={Boolean(store.imageUrl) && !coverPainted}>
+          <div className="animate-fade-up">
+            {sections.length === 0 && (
+              <EmptyState
+                icon={UtensilsCrossed}
+                title="Nothing on the menu right now."
+                description="The kitchen is updating it. Check back in a little while."
               />
-            ) : (
-              menu.popular.length > 0 && (
-                <PopularRail id={POPULAR_ID} items={menu.popular} onOpen={setSelected} />
-              )
-            ))}
-          {sections.map((section) =>
-            section.isPopular ? (
-              <PopularRail
-                key={section.id}
-                id={section.id}
-                items={section.items}
-                onOpen={setSelected}
-              />
-            ) : (
-              <section
-                key={section.id}
-                id={`section-${section.id}`}
-                aria-labelledby={`heading-${section.id}`}
-                className="pt-6"
-              >
-                <h2 id={`heading-${section.id}`} className="eyebrow mb-3 text-muted">
-                  {section.name}
-                </h2>
-                {/* A menu can hold 500 items (MENU_ITEMS_MAX): a group of cards off screen skips style, layout and
+            )}
+            {usualsSlot &&
+              // The skeleton holds the slot only where Popular can fill it: at a café with no Popular items, a customer
+              // with no usuals (or a failed load) would see it vanish and the menu jump up (the user, 25 Dec).
+              (usualsLoading ? (
+                menu.popular.length > 0 && <PopularRailSkeleton hint />
+              ) : usual.length > 0 ? (
+                <PopularRail
+                  id={USUALS_ID}
+                  title="Your usuals"
+                  icon={History}
+                  items={usual}
+                  hint={(item) => usualHint(usuals, item.id)}
+                  onOpen={setSelected}
+                />
+              ) : (
+                menu.popular.length > 0 && (
+                  <PopularRail id={POPULAR_ID} items={menu.popular} onOpen={setSelected} />
+                )
+              ))}
+            {sections.map((section) =>
+              section.isPopular ? (
+                <PopularRail
+                  key={section.id}
+                  id={section.id}
+                  items={section.items}
+                  onOpen={setSelected}
+                />
+              ) : (
+                <section
+                  key={section.id}
+                  id={`section-${section.id}`}
+                  aria-labelledby={`heading-${section.id}`}
+                  className="pt-6"
+                >
+                  <h2 id={`heading-${section.id}`} className="eyebrow mb-3 text-muted">
+                    {section.name}
+                  </h2>
+                  {/* A menu can hold 500 items (MENU_ITEMS_MAX): a group of cards off screen skips style, layout and
                     paint, so an Add tap redraws what is visible (about 60 ms at 500 items, as at 14, against 200+
                     without), and one category of hundreds skips as well as many small ones. Groups, not cards or
                     sections: WebKit could not scroll a contained card, or a group inside a contained section, into
                     view to tap it. The containment clips paint to the group, so it reaches out to the side and 40px
                     below the last card (-mx/px, pb/-mb; the hover shadow reaches 42px down). The size stands in until
                     the group is first drawn, then `auto` keeps the real one; rem, so it scales with the text. */}
-                {chunked(section.items, CARD_GROUP).map((group, at) => (
-                  <LazyGroup
-                    // By place, not by first item: an archived item would otherwise re-key every later group and
-                    // remount its cards, losing their remembered sizes.
-                    key={at}
-                    // The first two groups of the menu are on screen at load: mounted at once.
-                    eager={groupsBefore++ < 2}
-                    placeholderClassName="md:col-span-2 [height:calc(var(--cards)*9.25rem)] md:[height:calc(var(--cards)*4.625rem)]"
-                    className={cn(
-                      // pt-2/-mt-2: room above the first card for its hover lift and shadow (paint is clipped here).
-                      '-mx-4 -mb-10 space-y-3 px-4 pt-2 pb-10 md:-mx-6 md:grid md:grid-cols-2 md:gap-3 md:space-y-0 md:px-6 [content-visibility:auto]',
-                      at > 0 ? 'mt-1' : '-mt-2',
-                      // A card's row is ~9.25rem: one per row on a phone, two from md.
-                      '[contain-intrinsic-size:auto_calc(var(--cards)*9.25rem)] md:[contain-intrinsic-size:auto_calc(var(--cards)*4.625rem)]',
-                    )}
-                    style={{ '--cards': group.length } as CSSProperties}
-                  >
-                    {() =>
-                      group.map((item) => (
-                        <FoodCard key={item.id} item={item} onOpen={setSelected} />
-                      ))
-                    }
-                  </LazyGroup>
-                ))}
-              </section>
-            ),
-          )}
-        </div>
-      </FoodPhotoGate>
+                  {chunked(section.items, CARD_GROUP).map((group, at) => (
+                    <LazyGroup
+                      // By place, not by first item: an archived item would otherwise re-key every later group and
+                      // remount its cards, losing their remembered sizes.
+                      key={at}
+                      // The first two groups of the menu are on screen at load: mounted at once.
+                      eager={groupsBefore++ < 2}
+                      placeholderClassName="md:col-span-2 [height:calc(var(--cards)*9.25rem)] md:[height:calc(var(--cards)*4.625rem)]"
+                      className={cn(
+                        // pt-2/-mt-2: room above the first card for its hover lift and shadow (paint is clipped here).
+                        '-mx-4 -mb-10 space-y-3 px-4 pt-2 pb-10 md:-mx-6 md:grid md:grid-cols-2 md:gap-3 md:space-y-0 md:px-6 [content-visibility:auto]',
+                        at > 0 ? 'mt-1' : '-mt-2',
+                        // A card's row is ~9.25rem: one per row on a phone, two from md.
+                        '[contain-intrinsic-size:auto_calc(var(--cards)*9.25rem)] md:[contain-intrinsic-size:auto_calc(var(--cards)*4.625rem)]',
+                      )}
+                      style={{ '--cards': group.length } as CSSProperties}
+                    >
+                      {() =>
+                        group.map((item) => (
+                          <FoodCard key={item.id} item={item} onOpen={setSelected} />
+                        ))
+                      }
+                    </LazyGroup>
+                  ))}
+                </section>
+              ),
+            )}
+          </div>
+        </FoodPhotoGate>
 
-      {/* Below the menu: the cover above is the page's largest paint, and ordering comes first. */}
-      <WhatsAppAsk
-        storeId={store.id}
-        number={store.whatsapp?.number ?? null}
-        shared={store.whatsapp?.shared}
-        className="mt-8"
-      />
+        {/* Below the menu: the cover above is the page's largest paint, and ordering comes first. */}
+        <WhatsAppAsk
+          storeId={store.id}
+          number={store.whatsapp?.number ?? null}
+          shared={store.whatsapp?.shared}
+          className="mt-8"
+        />
 
-      <ItemDetailSheet item={selected} onClose={closeSheet} groups={menu.modifierGroups} />
-    </AddToCartProvider>
+        <ItemDetailSheet item={selected} onClose={closeSheet} groups={menu.modifierGroups} />
+      </AddToCartProvider>
+    </StoreTimeZoneProvider>
   );
 }
 

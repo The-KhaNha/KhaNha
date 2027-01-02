@@ -9,6 +9,7 @@ import { OpenPill } from './OpenPill';
 // Both variants render it: a full store, with the list row's fields too.
 const store: Store & StoreSummary = {
   allowOrderNotes: true,
+  timezone: 'Asia/Kolkata',
   rating: null,
   tags: [],
   location: null,

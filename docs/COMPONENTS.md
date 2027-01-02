@@ -302,7 +302,10 @@ step done and stops the pulse; `CANCELLED` renders a slate "won't move forward" 
 `status: OrderStatus`, `className?`.
 
 **`TimeText`** (`TimeText.tsx`). A `<time dateTime>` with `formatTime` ("7:42 PM") or, with `withDay`,
-`formatDayTime` ("Today, 7:42 PM"). Props: `iso: string`, `withDay?: boolean = false`, `className?`.
+`formatDayTime` ("Today, 7:42 PM"). Props: `iso: string`, `withDay?: boolean = false`, `className?`, `timeZone?` (an
+IANA zone). Without `timeZone` it uses the surrounding `StoreTimeZoneProvider`'s (`lib/storeTimeZone.ts`: the menu, cart,
+checkout and order pages provide the store's `timezone`), else the device's, so a store's moments read in the store's
+zone on a phone set to another one (TODO 36). Code that formats a store's time itself reads `useStoreZone()`.
 
 **`PickupWindow`** (`PickupWindow.tsx`, P7-B.5). A pre-order's pickup window, two `TimeText`s joined by a dash ("25 Dec, 7:30
 PM–8:30 PM"; the end is always on the start's day). Props: `from: string`, `until: string`; the start always names its day (often not the cutoff's). Used by the cart, checkout, order page, menu note and printed prep

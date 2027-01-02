@@ -1,6 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { formatAgo, formatDayTime, formatPrepRange, formatPrice, initialOf } from './format';
+import {
+  formatAgo,
+  formatDayTime,
+  formatPrepRange,
+  formatPrice,
+  formatTime,
+  initialOf,
+} from './format';
 
 describe('format', () => {
   it('formats rupees with Indian grouping and no paise', () => {
@@ -14,6 +21,30 @@ describe('format', () => {
     expect(formatDayTime(new Date(2026, 8, 25, 9, 5), now)).toBe('Yesterday, 9:05 AM');
     expect(formatDayTime(new Date(2026, 0, 3, 12, 0), now)).toBe('3 Jan, 12:00 PM');
     expect(formatDayTime(new Date(2025, 2, 19, 7, 42), now)).toBe('19 Mar 2025, 7:42 AM');
+  });
+
+  // TODO 36: a store's moments in the store's zone, whatever the device's: the time, and Today/Yesterday by its days.
+  it('formats a time and its day in the given zone', () => {
+    const now = new Date('2027-01-02T20:00:00Z'); // 3 Jan 1:30 AM in Kolkata, 2 Jan noon in Los Angeles
+    expect(formatTime('2027-01-02T14:00:00Z', 'Asia/Kolkata')).toBe('7:30 PM');
+    expect(formatTime('2027-01-02T14:00:00Z', 'America/Los_Angeles')).toBe('6:00 AM');
+    const lateNight = '2027-01-02T19:00:00Z';
+    expect(formatDayTime(lateNight, now, undefined, 'Asia/Kolkata')).toBe('Today, 12:30 AM');
+    expect(formatDayTime(lateNight, now, undefined, 'America/Los_Angeles')).toBe('Today, 11:00 AM');
+    const afternoon = '2027-01-02T10:00:00Z';
+    expect(formatDayTime(afternoon, now, undefined, 'Asia/Kolkata')).toBe('Yesterday, 3:30 PM');
+    expect(formatDayTime(afternoon, now, undefined, 'America/Los_Angeles')).toBe('Today, 2:00 AM');
+    expect(formatDayTime('2027-01-05T14:00:00Z', now, undefined, 'Asia/Kolkata')).toBe(
+      '5 Jan, 7:30 PM',
+    );
+    expect(formatDayTime('2026-12-01T14:00:00Z', now, undefined, 'Asia/Kolkata')).toBe(
+      '1 Dec 2026, 7:30 PM',
+    );
+    // Yesterday across a daylight-saving change (Los Angeles, 14 March 2027): by calendar day, not 24 hours.
+    const afterChange = new Date('2027-03-14T18:00:00Z');
+    expect(
+      formatDayTime('2027-03-13T18:00:00Z', afterChange, undefined, 'America/Los_Angeles'),
+    ).toBe('Yesterday, 10:00 AM');
   });
 
   it('collapses an equal prep range', () => {

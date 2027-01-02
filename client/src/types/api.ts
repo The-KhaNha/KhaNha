@@ -157,6 +157,8 @@ export interface Store {
   allowOrderNotes: boolean;
   /** The café's stars from published reviews (P7.5); null while it has too few. v14 `CACHE_PREFIX`. */
   rating: StoreRating | null;
+  /** The store's IANA zone: its pickup, cut-off and cancel times are shown in it (TODO 36). v17 `CACHE_PREFIX`. */
+  timezone: string;
 }
 
 /** A café's shown stars (P7.5), to one decimal, over `count` published ratings. */
@@ -542,7 +544,7 @@ export interface Order {
   estimatedReadyAt: string;
   createdAt: string;
   updatedAt: string;
-  store: { id: string; name: string; slug: string };
+  store: { id: string; name: string; slug: string; timezone: string };
   items: OrderItem[];
   /** While the order waits for payment, when its hold ends and its stock goes back; null otherwise. */
   holdExpiresAt: string | null;

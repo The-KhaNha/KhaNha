@@ -38,7 +38,7 @@ const order = (n: number): Order => ({
   pickup: null,
   createdAt: now,
   updatedAt: now,
-  store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe' },
+  store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe', timezone: 'Asia/Kolkata' },
   items: [
     {
       note: null,

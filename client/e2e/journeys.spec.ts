@@ -41,7 +41,7 @@ const orderAt = (status: OrderStatus): Order => {
     pickup: null,
     createdAt: now,
     updatedAt: now,
-    store: { id: store.id, name: store.name, slug: store.slug },
+    store: { id: store.id, name: store.name, slug: store.slug, timezone: store.timezone },
     items: [
       {
         id: 'l1',

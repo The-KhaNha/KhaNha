@@ -40,7 +40,7 @@ const order = (status: Order['status'] = 'PLACED', updatedAt = now): Order => ({
   pickup: null,
   createdAt: now,
   updatedAt,
-  store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe' },
+  store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe', timezone: 'Asia/Kolkata' },
   items: [
     {
       note: null,

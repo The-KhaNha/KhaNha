@@ -48,7 +48,7 @@ export function OrderCard({ order, onReorder, reordering = false }: OrderCardPro
             {order.preorder ? (
               <>
                 {order.preorder.name} · {t('Pickup')}{' '}
-                <TimeText iso={order.preorder.pickupFrom} withDay />
+                <TimeText iso={order.preorder.pickupFrom} withDay timeZone={order.store.timezone} />
               </>
             ) : (
               <TimeText iso={order.createdAt} withDay />

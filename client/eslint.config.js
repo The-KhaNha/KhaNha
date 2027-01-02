@@ -27,6 +27,14 @@ export default tseslint.config(
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
       ],
+      // A `//` comment inside JSX is not a comment: it renders as text on the page (TODO 36's wrap did it to the menu).
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'JSXText[value=/^\\s*\\/\\//]',
+          message: 'A // comment inside JSX renders as text: use {/* … */}.',
+        },
+      ],
       // Style helpers that live beside their component on purpose.
       'react-refresh/only-export-components': [
         'error',

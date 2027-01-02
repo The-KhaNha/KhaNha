@@ -15,6 +15,7 @@ vi.stubGlobal('IntersectionObserver', NoopObserver);
 
 const store: Store = {
   allowOrderNotes: true,
+  timezone: 'Asia/Kolkata',
   rating: null,
   id: 's1',
   slug: 'cafe',

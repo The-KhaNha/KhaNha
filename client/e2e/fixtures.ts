@@ -40,6 +40,7 @@ export const store: Store = {
   cancellationPolicy: STANDARD_POLICY,
   whatsapp: null,
   allowOrderNotes: true,
+  timezone: 'Asia/Kolkata',
   rating: null,
 };
 
@@ -372,7 +373,7 @@ export async function signIn(
     pickup: null,
     createdAt: now,
     updatedAt: now,
-    store: { id: store.id, name: store.name, slug: store.slug },
+    store: { id: store.id, name: store.name, slug: store.slug, timezone: store.timezone },
     items: [
       {
         id: 'l1',

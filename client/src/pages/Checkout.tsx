@@ -55,6 +55,7 @@ import { formatPrepRange, formatPrice } from '../lib/format';
 import { pickupWindowLine } from '../features/orders/pickupRules';
 import { scrollBehavior } from '../lib/useReducedMotion';
 import { optionsLabel } from '../features/menu/modifierRules';
+import { StoreTimeZoneProvider } from '../lib/storeTimeZone';
 
 /** The API's field names for the pickup inputs, which carry the same names, mapped to this form's error keys. */
 const FORM_FIELD = { customerName: 'name', customerPhone: 'phone', note: 'note' } as const;
@@ -372,311 +373,327 @@ export function CheckoutPage() {
   }
 
   return (
-    <>
-      <form onSubmit={handleSubmit} noValidate className="pt-4 animate-fade-up">
-        {(blocked || itemError) && (
-          <div ref={itemError ? errorRef : undefined} tabIndex={-1} className="focus:outline-none">
-            <ErrorState
-              compact
-              className="mb-4"
-              title={
-                itemError ? itemErrorMessage(itemError, lines) : describeProblems(flagged, limits)
-              }
-              message={
-                blocked ? "We've highlighted it below." : 'Go back to your cart to change it.'
-              }
-              actions={
-                <>
-                  {blocked && (
-                    <Button size="lg" onClick={fixCart}>
-                      Fix cart
+    <StoreTimeZoneProvider value={menu?.store.timezone}>
+      <>
+        <form onSubmit={handleSubmit} noValidate className="pt-4 animate-fade-up">
+          {(blocked || itemError) && (
+            <div
+              ref={itemError ? errorRef : undefined}
+              tabIndex={-1}
+              className="focus:outline-none"
+            >
+              <ErrorState
+                compact
+                className="mb-4"
+                title={
+                  itemError ? itemErrorMessage(itemError, lines) : describeProblems(flagged, limits)
+                }
+                message={
+                  blocked ? "We've highlighted it below." : 'Go back to your cart to change it.'
+                }
+                actions={
+                  <>
+                    {blocked && (
+                      <Button size="lg" onClick={fixCart}>
+                        Fix cart
+                      </Button>
+                    )}
+                    <Button variant="secondary" onClick={() => navigate('/cart')}>
+                      Back to cart
                     </Button>
-                  )}
-                  <Button variant="secondary" onClick={() => navigate('/cart')}>
-                    Back to cart
-                  </Button>
-                </>
-              }
-            />
-          </div>
-        )}
-
-        <Card padding="lg">
-          <h2 className="eyebrow wrap-anywhere text-muted">
-            Your order{storeName ? ` from ${storeName}` : ''}
-          </h2>
-          <ul className="mt-3 space-y-2.5 text-body font-medium">
-            {lines.map((line) => {
-              const problem = problemOf(line);
-              return (
-                <li
-                  key={line.lineKey}
-                  data-flagged={problem ? true : undefined}
-                  className={cn(
-                    'flex items-baseline justify-between gap-3',
-                    problem && '-mx-2.5 rounded-xl px-2.5 py-2 ring-2 ring-brand-500',
-                  )}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="line-clamp-2 wrap-anywhere">
-                      <span className="font-extrabold tabular-nums">{line.quantity} ×</span>{' '}
-                      {line.name}
-                    </span>
-                    {line.options.length > 0 && (
-                      <span className="block wrap-anywhere text-caption text-muted">
-                        {optionsLabel(line.options)}
-                      </span>
-                    )}
-                    {notesOn && (
-                      <input
-                        type="text"
-                        aria-label={`Note for ${line.name}`}
-                        placeholder="Note for this item (optional)"
-                        maxLength={NOTE_MAX_LENGTH}
-                        value={line.note ?? ''}
-                        onChange={(e) => setLineNote(line.lineKey, e.target.value)}
-                        className="mt-1 block min-h-11 w-full rounded-control border border-line bg-surface px-3 text-sm placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                      />
-                    )}
-                    {problem && (
-                      <span className="mt-0.5 inline-flex items-center gap-1 text-xs font-bold text-brand-700">
-                        <CircleAlert className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />
-                        {problemLabel(problem)}
-                      </span>
-                    )}
-                  </span>
-                  <Price value={line.unitPrice * line.quantity} className="shrink-0 font-bold" />
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
-
-        <Card padding="lg" className="mt-4 space-y-4">
-          <h2 className="eyebrow text-muted">Pickup details</h2>
-          <Input
-            label="Name"
-            name="customerName"
-            autoComplete="name"
-            placeholder="Who's picking up?"
-            maxLength={NAME_MAX_LENGTH}
-            value={name}
-            onChange={(e) => {
-              draft.setField('name', e.target.value);
-              setErrors(errorOnChange('name', validateName(e.target.value)));
-            }}
-            onBlur={() => setErrors(errorOnBlur('name', validateName(name)))}
-            error={errors.name}
-          />
-          <PhoneField
-            label="Phone"
-            name="customerPhone"
-            value={phone}
-            onChange={(next) => {
-              draft.setField('phone', next);
-              setErrors(errorOnChange('phone', validatePhone(next)));
-            }}
-            onBlur={() => setErrors(errorOnBlur('phone', validatePhone(phone)))}
-            error={errors.phone}
-          />
-          {notesOn && (
-            <Textarea
-              label="Note for the kitchen"
-              hint={`Optional · ${note.length}/${NOTE_MAX_LENGTH}`}
-              name="note"
-              placeholder="e.g. Less spicy"
-              maxLength={NOTE_MAX_LENGTH}
-              value={note}
-              onChange={(e) => draft.setField('note', e.target.value)}
-              error={errors.note}
-            />
-          )}
-        </Card>
-
-        {closedRun && (
-          <p role="status" className="mt-4 rounded-2xl bg-gold-50 px-4 py-3 text-sm text-gold-700">
-            <b>{closedRun.name} has stopped taking orders.</b> Clear your cart to order something
-            else.
-          </p>
-        )}
-
-        {paused && (
-          <p role="status" className="mt-4 rounded-2xl bg-gold-50 px-4 py-3 text-sm text-gold-700">
-            <b>{paused.name} isn't taking orders right now.</b> {paused.openLabel}
-          </p>
-        )}
-
-        {error && !itemError && error.code === 'IDEMPOTENCY_KEY_REUSED' && (
-          <div ref={errorRef} tabIndex={-1} className="mt-4 focus:outline-none">
-            <ErrorState
-              compact
-              title="Your earlier order went through."
-              message={error.message}
-              actions={
-                error.details?.orderId && (
-                  <ButtonLink variant="secondary" to={`/orders/${error.details.orderId}`}>
-                    View order #{error.details.orderNumber}
-                  </ButtonLink>
-                )
-              }
-            />
-          </div>
-        )}
-
-        {/* No Retry of its own: Pay, right below, is the retry. Unless the new price failed to load: Pay is off until it
-          does, so this card retries that load (a second card below it would sit off screen on a phone). `code` turns
-          CLIENT_RELOAD_REQUIRED (sign-in failed to load) into a Reload, the one thing that can help. */}
-        {error && !itemError && error.code !== 'IDEMPOTENCY_KEY_REUSED' && (
-          <div ref={errorRef} tabIndex={-1} className="mt-4 focus:outline-none">
-            <ErrorState
-              compact
-              title="Your order didn't go through."
-              message={
-                repriceError
-                  ? `${error.message} We can't place your order until the new price loads.`
-                  : error.message
-              }
-              unreachable={(repriceError ?? error).isUnreachable}
-              code={error.code}
-              onRetry={repriceError ? reloadMenu : undefined}
-            />
-          </div>
-        )}
-
-        <Card padding="lg" className="mt-4">
-          <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-            <div>
-              <p className="eyebrow text-muted">Total to pay</p>
-              <Price
-                value={total}
-                className="mt-1.5 block text-display font-extrabold leading-none"
+                  </>
+                }
               />
             </div>
-            <p className="max-w-[9rem] text-right text-caption leading-snug text-muted">
-              No taxes or fees. Exactly what you saw.
-            </p>
-          </div>
-          {policy && (
-            <p className="mt-3 text-caption text-muted">
-              <span className="font-semibold text-ink">Cancellation:</span> {policy.summary}
-            </p>
           )}
-          <Link
-            to="/policies"
-            className="inline-flex min-h-11 items-center rounded-control text-caption font-semibold text-muted underline underline-offset-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-          >
-            Refunds and cancellation
-          </Link>
-          {!leaving && (
-            <div className="mt-4" aria-live="polite">
-              {repriceError && !error ? (
-                // A quote's PRICE_CHANGED has no Pay error card to carry this retry, and Pay is off until the prices load.
-                <ErrorState
-                  compact
-                  title="We couldn't load the new prices."
-                  message="We can't place your order until they load."
-                  unreachable={repriceError.isUnreachable}
-                  code={repriceError.code}
-                  onRetry={reloadMenu}
-                />
-              ) : quote?.preorder ? (
-                // A pre-order is collected in its run's window, not in a wait from now.
-                <p className="text-body font-semibold">
-                  {quote.preorder.name}: pickup{' '}
-                  <PickupWindow
-                    from={quote.preorder.pickupFrom}
-                    until={quote.preorder.pickupUntil}
-                  />
-                </p>
-              ) : quote ? (
-                <>
-                  <p className="text-body font-semibold">
-                    Ready in {formatPrepRange(quote.etaMinutes.low, quote.etaMinutes.high)}
-                  </p>
-                  {/* An API rolled back to before P5.9 sends no window: then the wait alone. */}
-                  {menu && Number.isFinite(menu.store.pickupWindowMinutes) && (
-                    <p className="text-caption text-muted">
-                      {pickupWindowLine(menu.store.pickupWindowMinutes)}
-                    </p>
-                  )}
-                </>
-              ) : quoteFailure ? (
-                <ErrorState
-                  compact
-                  title="We couldn't check the wait."
-                  message={quoteFailure.message}
-                  unreachable={quoteFailure.isUnreachable}
-                  code={quoteFailure.code}
-                  onRetry={retryQuote}
-                />
-              ) : quoting || repricing ? (
-                <Skeleton className="h-6 w-48" />
-              ) : null}
-            </div>
-          )}
-          <Button
-            data-testid="journey-pay"
-            type="submit"
-            size="lg"
-            fullWidth
-            className="mt-5"
-            loading={submitting || leaving || (repricing && !menuError)}
-            disabled={payDisabled}
-            iconLeft={<Wallet className="h-5 w-5" aria-hidden />}
-          >
-            {leaving
-              ? 'Opening payment…'
-              : submitting
-                ? 'Starting payment…'
-                : repricing
-                  ? 'Updating price…'
-                  : `Pay · ${formatPrice(total)}`}
-          </Button>
-          {blocked ? (
+
+          <Card padding="lg">
+            <h2 className="eyebrow wrap-anywhere text-muted">
+              Your order{storeName ? ` from ${storeName}` : ''}
+            </h2>
+            <ul className="mt-3 space-y-2.5 text-body font-medium">
+              {lines.map((line) => {
+                const problem = problemOf(line);
+                return (
+                  <li
+                    key={line.lineKey}
+                    data-flagged={problem ? true : undefined}
+                    className={cn(
+                      'flex items-baseline justify-between gap-3',
+                      problem && '-mx-2.5 rounded-xl px-2.5 py-2 ring-2 ring-brand-500',
+                    )}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="line-clamp-2 wrap-anywhere">
+                        <span className="font-extrabold tabular-nums">{line.quantity} ×</span>{' '}
+                        {line.name}
+                      </span>
+                      {line.options.length > 0 && (
+                        <span className="block wrap-anywhere text-caption text-muted">
+                          {optionsLabel(line.options)}
+                        </span>
+                      )}
+                      {notesOn && (
+                        <input
+                          type="text"
+                          aria-label={`Note for ${line.name}`}
+                          placeholder="Note for this item (optional)"
+                          maxLength={NOTE_MAX_LENGTH}
+                          value={line.note ?? ''}
+                          onChange={(e) => setLineNote(line.lineKey, e.target.value)}
+                          className="mt-1 block min-h-11 w-full rounded-control border border-line bg-surface px-3 text-sm placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                        />
+                      )}
+                      {problem && (
+                        <span className="mt-0.5 inline-flex items-center gap-1 text-xs font-bold text-brand-700">
+                          <CircleAlert className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />
+                          {problemLabel(problem)}
+                        </span>
+                      )}
+                    </span>
+                    <Price value={line.unitPrice * line.quantity} className="shrink-0 font-bold" />
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+
+          <Card padding="lg" className="mt-4 space-y-4">
+            <h2 className="eyebrow text-muted">Pickup details</h2>
+            <Input
+              label="Name"
+              name="customerName"
+              autoComplete="name"
+              placeholder="Who's picking up?"
+              maxLength={NAME_MAX_LENGTH}
+              value={name}
+              onChange={(e) => {
+                draft.setField('name', e.target.value);
+                setErrors(errorOnChange('name', validateName(e.target.value)));
+              }}
+              onBlur={() => setErrors(errorOnBlur('name', validateName(name)))}
+              error={errors.name}
+            />
+            <PhoneField
+              label="Phone"
+              name="customerPhone"
+              value={phone}
+              onChange={(next) => {
+                draft.setField('phone', next);
+                setErrors(errorOnChange('phone', validatePhone(next)));
+              }}
+              onBlur={() => setErrors(errorOnBlur('phone', validatePhone(phone)))}
+              error={errors.phone}
+            />
+            {notesOn && (
+              <Textarea
+                label="Note for the kitchen"
+                hint={`Optional · ${note.length}/${NOTE_MAX_LENGTH}`}
+                name="note"
+                placeholder="e.g. Less spicy"
+                maxLength={NOTE_MAX_LENGTH}
+                value={note}
+                onChange={(e) => draft.setField('note', e.target.value)}
+                error={errors.note}
+              />
+            )}
+          </Card>
+
+          {closedRun && (
             <p
               role="status"
-              className="mt-3 flex items-start justify-center gap-1.5 text-center text-caption font-semibold text-brand-700"
+              className="mt-4 rounded-2xl bg-gold-50 px-4 py-3 text-sm text-gold-700"
             >
-              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2.5} aria-hidden />
-              <span>
-                {describeProblems(flagged, limits)} Fix {flagged.length === 1 ? 'it' : 'them'} above
-                to place your order.
-              </span>
-            </p>
-          ) : (
-            <p className="mt-3 text-center text-xs text-muted">
-              {/* The fake provider (local, CI, staging) takes no money: say so, never let it pass for a real payment. */}
-              {provider === 'fake'
-                ? 'Test payment: no money moves.'
-                : "You'll pay on the next screen. Your items are held while you pay."}
+              <b>{closedRun.name} has stopped taking orders.</b> Clear your cart to order something
+              else.
             </p>
           )}
-        </Card>
-      </form>
-      {/* Outside the form: a portal's submit still bubbles through React to the form it sits in. */}
-      {verifyingEmail && user && (
-        <VerifyEmailSheet
-          email={user.email}
-          title="Verify your email to order"
-          intro="Your cart is saved. Once your email is verified, we place your order."
-          onVerified={() => void retryAfterVerify(user.id)}
-          onClose={() => setVerifyingEmail(false)}
-        />
-      )}
-      {/* The order's number must be the account's proved one (verify_phone_to_order): proving it makes it theirs. */}
-      {verifyingPhone && user && (
-        <PhoneSheet
-          phone={phone}
-          title="Verify your number to order"
-          // The number proved in the sheet (it may have been changed there) is the order's from now on.
-          onVerified={(verified) => {
-            draft.setField('phone', verified);
-            void retryAfterVerify(user.id, verified);
-          }}
-          onClose={() => setVerifyingPhone(false)}
-        />
-      )}
-    </>
+
+          {paused && (
+            <p
+              role="status"
+              className="mt-4 rounded-2xl bg-gold-50 px-4 py-3 text-sm text-gold-700"
+            >
+              <b>{paused.name} isn't taking orders right now.</b> {paused.openLabel}
+            </p>
+          )}
+
+          {error && !itemError && error.code === 'IDEMPOTENCY_KEY_REUSED' && (
+            <div ref={errorRef} tabIndex={-1} className="mt-4 focus:outline-none">
+              <ErrorState
+                compact
+                title="Your earlier order went through."
+                message={error.message}
+                actions={
+                  error.details?.orderId && (
+                    <ButtonLink variant="secondary" to={`/orders/${error.details.orderId}`}>
+                      View order #{error.details.orderNumber}
+                    </ButtonLink>
+                  )
+                }
+              />
+            </div>
+          )}
+
+          {/* No Retry of its own: Pay, right below, is the retry. Unless the new price failed to load: Pay is off until it
+          does, so this card retries that load (a second card below it would sit off screen on a phone). `code` turns
+          CLIENT_RELOAD_REQUIRED (sign-in failed to load) into a Reload, the one thing that can help. */}
+          {error && !itemError && error.code !== 'IDEMPOTENCY_KEY_REUSED' && (
+            <div ref={errorRef} tabIndex={-1} className="mt-4 focus:outline-none">
+              <ErrorState
+                compact
+                title="Your order didn't go through."
+                message={
+                  repriceError
+                    ? `${error.message} We can't place your order until the new price loads.`
+                    : error.message
+                }
+                unreachable={(repriceError ?? error).isUnreachable}
+                code={error.code}
+                onRetry={repriceError ? reloadMenu : undefined}
+              />
+            </div>
+          )}
+
+          <Card padding="lg" className="mt-4">
+            <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+              <div>
+                <p className="eyebrow text-muted">Total to pay</p>
+                <Price
+                  value={total}
+                  className="mt-1.5 block text-display font-extrabold leading-none"
+                />
+              </div>
+              <p className="max-w-[9rem] text-right text-caption leading-snug text-muted">
+                No taxes or fees. Exactly what you saw.
+              </p>
+            </div>
+            {policy && (
+              <p className="mt-3 text-caption text-muted">
+                <span className="font-semibold text-ink">Cancellation:</span> {policy.summary}
+              </p>
+            )}
+            <Link
+              to="/policies"
+              className="inline-flex min-h-11 items-center rounded-control text-caption font-semibold text-muted underline underline-offset-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              Refunds and cancellation
+            </Link>
+            {!leaving && (
+              <div className="mt-4" aria-live="polite">
+                {repriceError && !error ? (
+                  // A quote's PRICE_CHANGED has no Pay error card to carry this retry, and Pay is off until the prices load.
+                  <ErrorState
+                    compact
+                    title="We couldn't load the new prices."
+                    message="We can't place your order until they load."
+                    unreachable={repriceError.isUnreachable}
+                    code={repriceError.code}
+                    onRetry={reloadMenu}
+                  />
+                ) : quote?.preorder ? (
+                  // A pre-order is collected in its run's window, not in a wait from now.
+                  <p className="text-body font-semibold">
+                    {quote.preorder.name}: pickup{' '}
+                    <PickupWindow
+                      from={quote.preorder.pickupFrom}
+                      until={quote.preorder.pickupUntil}
+                    />
+                  </p>
+                ) : quote ? (
+                  <>
+                    <p className="text-body font-semibold">
+                      Ready in {formatPrepRange(quote.etaMinutes.low, quote.etaMinutes.high)}
+                    </p>
+                    {/* An API rolled back to before P5.9 sends no window: then the wait alone. */}
+                    {menu && Number.isFinite(menu.store.pickupWindowMinutes) && (
+                      <p className="text-caption text-muted">
+                        {pickupWindowLine(menu.store.pickupWindowMinutes)}
+                      </p>
+                    )}
+                  </>
+                ) : quoteFailure ? (
+                  <ErrorState
+                    compact
+                    title="We couldn't check the wait."
+                    message={quoteFailure.message}
+                    unreachable={quoteFailure.isUnreachable}
+                    code={quoteFailure.code}
+                    onRetry={retryQuote}
+                  />
+                ) : quoting || repricing ? (
+                  <Skeleton className="h-6 w-48" />
+                ) : null}
+              </div>
+            )}
+            <Button
+              data-testid="journey-pay"
+              type="submit"
+              size="lg"
+              fullWidth
+              className="mt-5"
+              loading={submitting || leaving || (repricing && !menuError)}
+              disabled={payDisabled}
+              iconLeft={<Wallet className="h-5 w-5" aria-hidden />}
+            >
+              {leaving
+                ? 'Opening payment…'
+                : submitting
+                  ? 'Starting payment…'
+                  : repricing
+                    ? 'Updating price…'
+                    : `Pay · ${formatPrice(total)}`}
+            </Button>
+            {blocked ? (
+              <p
+                role="status"
+                className="mt-3 flex items-start justify-center gap-1.5 text-center text-caption font-semibold text-brand-700"
+              >
+                <CircleAlert
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                  strokeWidth={2.5}
+                  aria-hidden
+                />
+                <span>
+                  {describeProblems(flagged, limits)} Fix {flagged.length === 1 ? 'it' : 'them'}{' '}
+                  above to place your order.
+                </span>
+              </p>
+            ) : (
+              <p className="mt-3 text-center text-xs text-muted">
+                {/* The fake provider (local, CI, staging) takes no money: say so, never let it pass for a real payment. */}
+                {provider === 'fake'
+                  ? 'Test payment: no money moves.'
+                  : "You'll pay on the next screen. Your items are held while you pay."}
+              </p>
+            )}
+          </Card>
+        </form>
+        {/* Outside the form: a portal's submit still bubbles through React to the form it sits in. */}
+        {verifyingEmail && user && (
+          <VerifyEmailSheet
+            email={user.email}
+            title="Verify your email to order"
+            intro="Your cart is saved. Once your email is verified, we place your order."
+            onVerified={() => void retryAfterVerify(user.id)}
+            onClose={() => setVerifyingEmail(false)}
+          />
+        )}
+        {/* The order's number must be the account's proved one (verify_phone_to_order): proving it makes it theirs. */}
+        {verifyingPhone && user && (
+          <PhoneSheet
+            phone={phone}
+            title="Verify your number to order"
+            // The number proved in the sheet (it may have been changed there) is the order's from now on.
+            onVerified={(verified) => {
+              draft.setField('phone', verified);
+              void retryAfterVerify(user.id, verified);
+            }}
+            onClose={() => setVerifyingPhone(false)}
+          />
+        )}
+      </>
+    </StoreTimeZoneProvider>
   );
 }
 
