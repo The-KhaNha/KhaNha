@@ -70,7 +70,11 @@ export function Sheet({
     const onKey = (event: KeyboardEvent) => {
       // A control inside that used Escape itself (an open Select list) prevented the default.
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (Math.max(...openSheets) === rank) dismiss?.();
+      if (Math.max(...openSheets) !== rank) return;
+      // Claimed even when locked: the browser runs microtasks between listeners, so this sheet may already be gone
+      // when the one under it hears the same key, and that one must not close too.
+      event.preventDefault();
+      dismiss?.();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

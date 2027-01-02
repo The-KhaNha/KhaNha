@@ -258,7 +258,8 @@ export function OrderDetailSheet({
               <>
                 <Button
                   size="lg"
-                  className="flex-1 basis-40"
+                  wrap
+                  className="min-w-0 flex-1 basis-40"
                   loading={pending}
                   disabled={offline}
                   onClick={() => onChangeStatus(order, 'PLACED')}
@@ -267,8 +268,9 @@ export function OrderDetailSheet({
                 </Button>
                 <Button
                   size="lg"
+                  wrap
                   variant="ghost-danger"
-                  className="flex-auto"
+                  className="min-w-0 flex-auto"
                   disabled={pending || offline}
                   onClick={() => setRejecting(true)}
                 >
@@ -279,7 +281,8 @@ export function OrderDetailSheet({
             {next && meta.actionLabel && (
               <Button
                 size="lg"
-                className="flex-1 basis-40"
+                wrap
+                className="min-w-0 flex-1 basis-40"
                 loading={pending}
                 disabled={offline}
                 onClick={() => {
@@ -295,8 +298,9 @@ export function OrderDetailSheet({
             {meta.canCancel && (
               <Button
                 size="lg"
+                wrap
                 variant="ghost-danger"
-                className="flex-auto"
+                className="min-w-0 flex-auto"
                 disabled={pending || offline}
                 onClick={() => setCancelling(true)}
               >

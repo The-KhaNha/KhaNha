@@ -1149,8 +1149,28 @@ test('the staff board and an opened order at 200% text on a tablet and a phone',
       (el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
     );
     expect(lines, `lines of the token at ${width}px`).toBeLessThan(1.5);
+    expect(await sidewaysScroll(page), `the opened order scrolls sideways at ${width}px`).toBe(0);
   }
+  // The step forward's full label ("Start Preparing") is the widest button in the opened order's foot.
+  await tiledBoard(page, 1, 2, 'PLACED');
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto('/staff/cafe');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await page.getByRole('button', { name: 'Open order A-010' }).dispatchEvent('click');
+  await expect(
+    page.getByRole('dialog').getByRole('button', { name: 'Start Preparing' }),
+  ).toBeVisible();
+  expect(await sidewaysScroll(page), 'the opened order scrolls sideways at 360px').toBe(0);
 });
+
+/** How far the open dialog's content runs past its own width (a label pushing a button out of it). */
+function sidewaysScroll(page: Page): Promise<number> {
+  return page
+    .getByRole('dialog')
+    .evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth - 1));
+}
 
 test('a long order opened on a phone keeps its actions on screen', async ({ page }) => {
   await signIn(page, 'STAFF');
