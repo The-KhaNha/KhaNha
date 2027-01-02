@@ -15,6 +15,7 @@ import {
   visibleActionErrors,
   splitPreorders,
   alertOrders,
+  tileLines,
 } from './staffBoardRules';
 
 describe('visibleActionErrors', () => {
@@ -269,5 +270,31 @@ describe('alertOrders (P7-B.5)', () => {
     expect(alertOrders(live, live, true)).toBeNull();
     expect(alertOrders(live, live, false)).toBe(live);
     expect(alertOrders(null, [], false)).toBeNull();
+  });
+});
+
+describe('tileLines', () => {
+  const lines = (...notes: (string | null)[]) => ({
+    items: notes.map((note, n) => ({
+      id: `l${n}`,
+      menuItemId: 'i1',
+      name: `Dish ${n}`,
+      unitPrice: 1,
+      quantity: 1,
+      lineTotal: 1,
+      note,
+    })),
+  });
+
+  it('keeps up to TILE_LINES and counts the rest', () => {
+    expect(tileLines(lines(null, null, null))).toMatchObject({ hidden: 0, hiddenHasNote: false });
+    const five = tileLines(lines(null, null, null, null, null));
+    expect(five.shown.map((i) => i.id)).toEqual(['l0', 'l1', 'l2']);
+    expect(five.hidden).toBe(2);
+  });
+
+  it('signals a note only when it is on a hidden line', () => {
+    expect(tileLines(lines('x', null, null, null)).hiddenHasNote).toBe(false);
+    expect(tileLines(lines(null, null, null, 'x')).hiddenHasNote).toBe(true);
   });
 });

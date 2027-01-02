@@ -158,6 +158,25 @@ export function newPlacedOrders(
 /** From this width the board shows its lanes side by side, and the page drops the filter chips they replace. */
 export const LANES_MEDIA = '(min-width: 768px)';
 
+/** A tile names this many lines; the rest are counted ("+2 more") and read in the opened order. */
+export const TILE_LINES = 3;
+
+/** What a tile lists and what it leaves to the sheet; a hidden line's note must still be signalled. */
+export function tileLines(order: Pick<Order, 'items'>) {
+  const rest = order.items.slice(TILE_LINES);
+  return {
+    shown: order.items.slice(0, TILE_LINES),
+    hidden: rest.length,
+    hiddenHasNote: rest.some((item) => Boolean(item.note)),
+  };
+}
+
+/**
+ * The board's one grid: as many tiles as fit (two on a phone, more across a laptop or a wide lane). In rem, so large
+ * text drops it to one column by itself.
+ */
+export const TILE_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-2';
+
 /** The reasons a store gives for turning an order down, in the order the picker lists them. */
 export const REJECT_REASONS: readonly { key: RejectReason; label: string }[] = [
   { key: 'OUT_OF_STOCK', label: tr('Out of stock') },

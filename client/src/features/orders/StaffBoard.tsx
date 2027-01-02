@@ -17,6 +17,7 @@ import {
   LANES_MEDIA,
   laneOrders,
   matchesSearch,
+  TILE_GRID,
   type CancelChoice,
   type RejectChoice,
 } from './staffBoardRules';
@@ -74,7 +75,7 @@ const LANE_COLUMNS: Record<number, string> = {
   5: 'grid-cols-5',
 };
 
-/** The ticket grid with its loading, error and empty states. Rows stretch so ticket actions align. */
+/** The tile grid with its loading, error and empty states. Rows stretch so tile actions align. */
 export function StaffBoard({
   orders,
   visible,
@@ -107,11 +108,7 @@ export function StaffBoard({
   const offline = error !== null && orders !== null;
   if (isLoading) {
     return (
-      <div
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
-        aria-busy
-        aria-label={t('Loading orders')}
-      >
+      <div className={TILE_GRID} aria-busy aria-label={t('Loading orders')}>
         {Array.from({ length: 6 }, (_, i) => (
           <StaffOrderCardSkeleton key={i} />
         ))}
@@ -163,7 +160,7 @@ export function StaffBoard({
         eager={at < CARD_GROUP}
         // The grid item now: min-w-0, or a long word in the card widens the page at large text.
         className="min-w-0"
-        placeholderClassName="h-48"
+        placeholderClassName="h-40"
       >
         {() => (
           <StaffOrderCard
@@ -179,6 +176,7 @@ export function StaffBoard({
             onOpen={onOpen}
             offline={offline}
             waiting={waiting}
+            showStatus={!lanesView}
             now={now}
           />
         )}
@@ -243,7 +241,7 @@ export function StaffBoard({
       {connectionWarning}
       {preorderLane()}
       {lanesView ? (
-        <div className={cn('grid gap-4', LANE_COLUMNS[shownLanes.length])}>
+        <div className={cn('grid gap-2', LANE_COLUMNS[shownLanes.length])}>
           {shownLanes.map((lane) => {
             const list = lanes[lane.key as keyof typeof lanes];
             return (
@@ -259,14 +257,14 @@ export function StaffBoard({
                     {t('Nothing here')}
                   </p>
                 ) : (
-                  <div className="grid gap-4">{cards(list)}</div>
+                  <div className={TILE_GRID}>{cards(list)}</div>
                 )}
               </section>
             );
           })}
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{cards(visible)}</div>
+        <div className={TILE_GRID}>{cards(visible)}</div>
       )}
     </>
   );

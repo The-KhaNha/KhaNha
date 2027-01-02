@@ -66,20 +66,24 @@ const board = (visible: Order[]) => (
     onRetry={() => {}}
     onShowAll={() => {}}
     onChangeStatus={() => {}}
+    onReject={() => {}}
   />
 );
 
 describe('StaffBoard', () => {
   // Cards once sat in groups of 12: when an order before it left, the 13th moved to another group's parent and was
-  // remounted, dropping an open "Cancel order" confirmation (CodeRabbit on #123).
-  it("keeps a card's open cancel confirmation when orders before it leave the board", () => {
-    const orders = Array.from({ length: 13 }, (_, i) => order(i + 1));
+  // remounted, dropping an open confirmation (CodeRabbit on #123).
+  it("keeps a card's open reject confirmation when orders before it leave the board", () => {
+    const orders = Array.from({ length: 13 }, (_, i) => ({
+      ...order(i + 1),
+      status: 'AWAITING_ACCEPTANCE' as const,
+    }));
     const { rerender } = render(board(orders));
     const last = () => screen.getByText('Customer 13').closest('article')!;
-    fireEvent.click(within(last()).getByRole('button', { name: /Cancel order/ }));
-    expect(screen.getByRole('dialog', { name: 'Cancel this order?' })).toBeInTheDocument();
+    fireEvent.click(within(last()).getByRole('button', { name: 'Reject' }));
+    expect(screen.getByRole('dialog', { name: 'Reject this order?' })).toBeInTheDocument();
     rerender(board(orders.slice(1)));
-    expect(screen.getByRole('dialog', { name: 'Cancel this order?' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Reject this order?' })).toBeInTheDocument();
   });
 });
 

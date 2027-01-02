@@ -21,6 +21,8 @@ interface SheetProps {
   onClose: () => void;
   /** While an action is out: Escape and the backdrop do nothing, the action goes on regardless. */
   locked?: boolean;
+  /** `wide`: a dialog wide enough to read across a counter (the staff board's order). */
+  width?: 'default' | 'wide';
   /** Extra classes for the panel (a taller sheet scrolls inside itself). */
   className?: string;
   children: ReactNode;
@@ -36,6 +38,7 @@ export function Sheet({
   describedBy,
   onClose,
   locked,
+  width = 'default',
   className,
   children,
 }: SheetProps) {
@@ -92,7 +95,8 @@ export function Sheet({
         aria-describedby={describedBy}
         tabIndex={-1}
         className={cn(
-          'relative w-full animate-sheet-up rounded-t-card bg-surface p-5 pb-safe shadow-float outline-none md:max-w-[420px] md:animate-scale-in md:rounded-card',
+          'relative w-full animate-sheet-up rounded-t-card bg-surface p-5 pb-safe shadow-float outline-none md:animate-scale-in md:rounded-card',
+          width === 'wide' ? 'md:max-w-2xl' : 'md:max-w-[420px]',
           className,
         )}
       >

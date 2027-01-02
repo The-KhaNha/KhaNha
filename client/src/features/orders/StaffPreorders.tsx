@@ -13,6 +13,7 @@ import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
 import { StaffPrepList } from './StaffPrepList';
+import { TILE_GRID } from './staffBoardRules';
 
 interface StaffPreordersProps {
   storeId: string;
@@ -131,7 +132,7 @@ function OpenRun({
         />
       </button>
       {shown && orders.length > 0 && (
-        <div className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{cards(orders, true)}</div>
+        <div className={cn('mt-3', TILE_GRID)}>{cards(orders, true)}</div>
       )}
     </Card>
   );
